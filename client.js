@@ -126,13 +126,30 @@ window.__ModuleLoader__.load({
 .po-trend-repo a { color: inherit; text-decoration:none; }
 .po-trend-repo a:hover { text-decoration:underline; }
 .po-trend-desc { font-size:11px; color: var(--dsw-alias-label-secondary, #94a3b8); margin-top:2px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.po-trend-num { text-align:right; font-variant-numeric: tabular-nums; color: var(--dsw-alias-label-secondary, #94a3b8); white-space:nowrap; font-size:11px; }
+.po-trend-num { flex:0 0 auto; text-align:right; font-variant-numeric: tabular-nums; color: var(--dsw-alias-label-secondary, #94a3b8); white-space:nowrap; font-size:11px; }
 .po-trend-num b { color: var(--dsw-alias-label-primary, #e5e7eb); }
 .po-badge { padding:0 6px; border-radius:999px; font-size:10px; border:1px solid transparent; white-space:nowrap; }
 .po-badge.new { color:#22c55e; background:rgba(34,197,94,.12); border-color:rgba(34,197,94,.35); }
 .po-badge.up { color:#f59e0b; background:rgba(245,158,11,.12); border-color:rgba(245,158,11,.35); }
 .po-badge.down { color:#94a3b8; }
 .po-history { display:flex; gap:6px; flex-wrap:wrap; margin:10px 0; }
+.po-dash { display:grid; grid-template-columns:minmax(0,1fr) 360px; gap:16px; align-items:start; }
+.po-dash-side { position:sticky; top:10px; }
+@media (max-width:1150px) { .po-dash { grid-template-columns:1fr; } .po-dash-side { position:static; } }
+.po-side-card { border:1px solid var(--dsw-alias-border-l1, rgba(148,163,184,.18)); border-radius:12px; padding:11px 12px; background: var(--dsw-alias-bg-layer-1, #111827); }
+.po-side-head { display:flex; align-items:flex-start; gap:8px; margin-bottom:8px; flex-wrap:wrap; }
+.po-side-title { font-size:13px; font-weight:650; }
+.po-side-actions { display:flex; gap:6px; margin-top:8px; }
+.po-side-actions .po-btn { flex:1 1 auto; }
+.po-trend-row.compact { padding:6px 3px; gap:6px; }
+.po-trend-row.compact .po-trend-repo { font-size:11.5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.po-trend-row.compact .po-trend-repo a { display:inline; }
+.po-trend-row.compact .po-trend-main { overflow:hidden; }
+.po-trend-row .po-trend-repo { min-width:0; }
+.po-trend-row.compact .po-trend-desc { font-size:10.5px; }
+.po-trend-row.compact .po-trend-rank { width:18px; flex:0 0 18px; font-size:10.5px; }
+.po-trend-row.compact .po-trend-num { font-size:10px; }
+.po-badge.same { color:#38bdf8; border-color:rgba(56,189,248,.35); background:rgba(56,189,248,.12); }
 .po-browse { width:min(640px,100%); max-height:82vh; overflow:auto; background: var(--dsw-alias-bg-layer-1, #111827); border:1px solid var(--dsw-alias-border-l2, rgba(148,163,184,.25)); border-radius:13px; padding:15px 17px; box-shadow:0 26px 64px rgba(0,0,0,.4); }
 .po-browse .bar { display:flex; gap:8px; align-items:center; margin-bottom:8px; }
 .po-browse .path { flex:1 1 auto; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size:11.5px; color: var(--dsw-alias-label-secondary, #94a3b8); word-break:break-all; }
@@ -749,6 +766,13 @@ window.__ModuleLoader__.load({
       const [period, setPeriod] = useState('daily');
       const [archiveDate, setArchiveDate] = useState('');
       const [recommendOpen, setRecommendOpen] = useState(false);
+      const compact = !!props.compact;
+      const ecosystems = Array.isArray(props.ecosystems) ? props.ecosystems : [];
+      const sameEcosystem = (language) => {
+        const map = { TypeScript: 'npm', JavaScript: 'npm', Rust: 'cargo', Python: 'python', Go: 'go', C: 'c', 'C++': 'c' };
+        const eco = map[language];
+        return eco && ecosystems.includes(eco);
+      };
 
       const load = useCallback(async (dateKey, force, nextPeriod) => {
         const activePeriod = nextPeriod || period;
@@ -766,7 +790,7 @@ window.__ModuleLoader__.load({
         }
       }, [period]);
 
-      // 只在挂载时按今日加载一次；切周期由 switchPeriod 显式触发，避免依赖 load 时被重置回 daily
+      // 只在挂载时按今日加载一次；切周期由 switchPeriod 显式触发
       useEffect(() => { load('', false, 'daily'); }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
       function pickDate(dateKey) {
@@ -780,80 +804,91 @@ window.__ModuleLoader__.load({
         load(next === 'archive' && archiveDate ? archiveDate : '', false, next);
       }
 
-      if (state.loading) return h('div', { className: 'po-loading' }, '正在读取热门榜单…');
-      if (state.error) return h('div', null,
-        h('div', { className: 'po-alert' }, state.error),
-        h('button', { className: 'po-btn', onClick: () => load(viewing, true) }, '重试'),
-      );
-
       const data = state.data || {};
       const today = data.today || {};
       const items = Array.isArray(today.items) ? today.items : [];
       const history = Array.isArray(data.history) ? data.history : [];
-      const isPast = !!viewing && today.date === viewing;
 
-      return h('div', null,
-        h('div', { className: 'po-toolbar' },
-          h('div', { style: { fontSize: 12 } },
-            h('b', null, today.date || '—'),
-            h('span', { className: 'po-sub', style: { marginLeft: 8 } }, today.source || ''),
-            today.cached ? h('span', { className: 'po-tag', style: { marginLeft: 8 } }, '今日快照') : null,
-            today.fallbackFrom ? h('span', { className: 'po-tag', style: { marginLeft: 8 } }, '页面抓取失败，已退回 API') : null,
-            data.translation && data.translation.available ? h('span', { className: 'po-tag', style: { marginLeft: 8 } }, '简介已译（' + data.translation.translated + ' 条新译）') : null,
-          ),
-          h('div', { className: 'po-nav' },
-            h('button', { className: 'po-chip' + (period === 'daily' ? ' active' : ''), onClick: () => switchPeriod('daily') }, '今日'),
-            h('button', { className: 'po-chip' + (period === 'weekly' ? ' active' : ''), onClick: () => switchPeriod('weekly') }, '本周'),
-            h('button', { className: 'po-chip' + (period === 'archive' ? ' active' : ''), onClick: () => switchPeriod('archive') }, '归档'),
-          ),
-          period === 'archive'
-            ? h('input', {
-                className: 'po-input',
-                style: { width: 130, minWidth: 0 },
-                placeholder: '2026-11-30',
-                value: archiveDate,
-                onChange: (event) => setArchiveDate(event.target.value),
-                onKeyDown: (event) => { if (event.key === 'Enter') load(archiveDate, false, 'archive'); },
-              })
-            : null,
-          period === 'archive'
-            ? h('button', { className: 'po-btn', onClick: () => load(archiveDate, false, 'archive') }, '读取归档')
-            : null,
-          h('span', { style: { marginLeft: 'auto' } }),
-          h('button', { className: 'po-btn', disabled: !props.hasProject, title: props.hasProject ? '' : '先在技术栈页确认项目', onClick: () => setRecommendOpen(true) }, 'AI 推荐先进技术'),
-          h('button', { className: 'po-btn', onClick: () => { setViewing(''); load('', true, period); } }, '刷新榜单'),
+      const head = h('div', { className: 'po-side-head' },
+        h('div', null,
+          h('div', { className: 'po-side-title' }, '热门榜'),
+          h('div', { className: 'po-sub' }, (today.date || '—') + (today.source ? ' · ' + today.source : '')),
         ),
-        h('div', { className: 'po-history' },
-          h('span', { className: 'po-sub' }, '回看：'),
-          history.length
-            ? history.map((entry) => h('button', {
-                key: entry.date,
-                className: 'po-chip' + (today.date === entry.date ? ' active' : ''),
-                onClick: () => pickDate(entry.date),
-              }, entry.date.slice(5), entry.count != null ? h('span', { className: 'c' }, String(entry.count)) : null))
-            : h('span', { className: 'po-sub' }, '还没有历史快照，明天起每天一份'),
+        h('div', { style: { marginLeft: 'auto', display: 'flex', gap: 6, flexWrap: 'wrap' } },
+          h('button', { className: 'po-chip' + (period === 'daily' ? ' active' : ''), onClick: () => switchPeriod('daily') }, '今日'),
+          h('button', { className: 'po-chip' + (period === 'weekly' ? ' active' : ''), onClick: () => switchPeriod('weekly') }, '本周'),
+          h('button', { className: 'po-chip' + (period === 'archive' ? ' active' : ''), onClick: () => switchPeriod('archive') }, '归档'),
         ),
-        h('div', { className: 'po-trend' },
-          ...items.map((item) => h('div', { key: item.repo, className: 'po-trend-row' },
-            h('span', { className: 'po-trend-rank' }, item.rank),
-            h('div', { className: 'po-trend-main' },
-              h('div', { className: 'po-trend-repo' },
-                h('a', { href: item.url, target: '_blank', rel: 'noreferrer' }, item.repo),
-                item.isNew ? h('span', { className: 'po-badge new', style: { marginLeft: 6 } }, '新上榜') : null,
-                item.rankChange > 0 ? h('span', { className: 'po-badge up', style: { marginLeft: 6 } }, '↑' + item.rankChange) : null,
-                item.rankChange < 0 ? h('span', { className: 'po-badge down', style: { marginLeft: 6 } }, '↓' + Math.abs(item.rankChange)) : null,
+      );
+
+      const body = state.loading
+        ? h('div', { className: 'po-loading', style: { padding: '18px 8px' } }, '正在读取榜单…')
+        : state.error
+          ? h('div', null,
+              h('div', { className: 'po-alert', style: { margin: '8px 0' } }, state.error),
+              h('button', { className: 'po-btn', onClick: () => load(viewing, true, period) }, '重试'),
+            )
+          : h('div', null,
+              h('div', { className: 'po-trend', style: compact ? { maxHeight: '46vh', overflow: 'auto' } : null },
+                ...items.map((item) => h('div', { key: item.repo, className: 'po-trend-row' + (compact ? ' compact' : '') },
+                  h('span', { className: 'po-trend-rank' }, item.rank),
+                  h('div', { className: 'po-trend-main' },
+                    h('div', { className: 'po-trend-repo' },
+                      h('a', { href: item.url, target: '_blank', rel: 'noreferrer' }, item.repo),
+                      sameEcosystem(item.language) ? h('span', { className: 'po-badge same' }, '同栈') : null,
+                      item.isNew ? h('span', { className: 'po-badge new' }, '新') : null,
+                      item.rankChange > 0 ? h('span', { className: 'po-badge up' }, '↑' + item.rankChange) : null,
+                    ),
+                    h('div', { className: 'po-trend-desc', title: item.description || '' }, (item.descriptionZh || item.description || '—')),
+                  ),
+                  h('span', { className: 'po-trend-num' }, h('b', null, nf(item.stars))),
+                  h('span', { className: 'po-trend-num', style: { color: '#22c55e' } },
+                    item.starsToday ? '+' + nf(item.starsToday) : '—'),
+                )),
               ),
-              h('div', { className: 'po-trend-desc', title: item.description || '' }, (item.descriptionZh || item.description || '—')),
-            ),
-            h('span', { className: 'po-trend-num' }, item.language || '—'),
-            h('span', { className: 'po-trend-num' }, h('b', null, nf(item.stars)), ' star'),
-            h('span', { className: 'po-trend-num', style: { color: '#22c55e' } },
-              item.starsToday ? '+' + nf(item.starsToday) + (item.growthUnit === 'week' || period === 'weekly' ? ' 本周' : ' 今日') : '—'),
-          )),
-        ),
-        h('div', { className: 'po-note' },
-          '每天最多抓取一次（10 分钟内强制刷新会复用）；快照按日期存在 ~/.dsh/project-ops/trending。回看只能看已有快照，不会用今天的数据冒充过去。',
-        ),
+              h('div', { className: 'po-history' },
+                history.length
+                  ? history.slice(0, 8).map((entry) => h('button', {
+                      key: entry.date,
+                      className: 'po-chip' + (today.date === entry.date ? ' active' : ''),
+                      onClick: () => pickDate(entry.date),
+                    }, entry.date.slice(5)))
+                  : h('span', { className: 'po-sub' }, '还没有历史快照'),
+              ),
+              period === 'archive'
+                ? h('div', { style: { display: 'flex', gap: 6, marginBottom: 6 } },
+                    h('input', {
+                      className: 'po-input',
+                      style: { flex: '1 1 auto', minWidth: 0, padding: '3px 7px' },
+                      placeholder: '2026-11-30',
+                      value: archiveDate,
+                      onChange: (event) => setArchiveDate(event.target.value),
+                      onKeyDown: (event) => { if (event.key === 'Enter') load(archiveDate, false, 'archive'); },
+                    }),
+                    h('button', { className: 'po-btn', onClick: () => load(archiveDate, false, 'archive') }, '读取'),
+                  )
+                : null,
+              h('div', { className: 'po-side-actions' },
+                h('button', {
+                  className: 'po-btn primary',
+                  disabled: !props.hasProject,
+                  title: props.hasProject ? '' : '先在左边确认项目',
+                  onClick: () => setRecommendOpen(true),
+                }, 'AI 推荐先进技术'),
+                h('button', { className: 'po-btn', onClick: () => { setViewing(''); load('', true, period); } }, '刷新'),
+              ),
+              data.translation && data.translation.available
+                ? h('div', { className: 'po-note', style: { marginTop: 6 } },
+                    data.translation.translated > 0
+                      ? '简介已译 ' + data.translation.translated + ' 条'
+                      : '简介译文已缓存',
+                    data.translation.errors ? '，' + data.translation.errors + ' 条失败保留原文' : '')
+                : null,
+            );
+
+      return h('section', { className: 'po-side-card' },
+        head,
+        body,
         recommendOpen ? h(RecommendModal, { period, date: period === 'archive' ? archiveDate : '', onClose: () => setRecommendOpen(false) }) : null,
       );
     }
@@ -870,7 +905,6 @@ window.__ModuleLoader__.load({
       const [hideQuiet, setHideQuiet] = useState(true);
       const [detail, setDetail] = useState(null);
       const [overviewOpen, setOverviewOpen] = useState(false);
-      const [view, setView] = useState('radar');
       const [density, setDensity] = useState(() => {
         try {
           return window.localStorage.getItem(DENSITY_KEY) === 'comfy' ? 'comfy' : 'compact';
@@ -958,6 +992,7 @@ window.__ModuleLoader__.load({
       const components = Array.isArray(data.components) ? data.components : [];
       const summary = data.summary || {};
       const services = Array.from(new Set(components.map((c) => c.service))).sort();
+      const ecosystems = Array.from(new Set(components.map((c) => c.ecosystem)));
 
       const counts = { all: components.length };
       for (const key of RISK_ORDER) counts[key] = 0;
@@ -990,67 +1025,18 @@ window.__ModuleLoader__.load({
         );
       }
 
-      if (phase === 'select') {
-        return h('div', { className: 'po-root' },
-          h('style', null, CSS),
-          h('header', { className: 'po-head' },
-            h('div', { className: 'po-brand' },
-              h('span', { className: 'po-logo' }, h(Icon, { size: 17 })),
-              h('div', null,
-                h('div', { className: 'po-title' }, '技术栈雷达'),
-                h('div', { className: 'po-sub' }, view === 'trending' ? '热门仓库：今日 / 本周 / 归档' : '先选项目，不会自动扫描'),
-              ),
-            ),
-            h('div', { className: 'po-nav' },
-              h('button', { className: 'po-chip' + (view === 'radar' ? ' active' : ''), onClick: () => setView('radar') }, '技术栈雷达'),
-              h('button', { className: 'po-chip' + (view === 'trending' ? ' active' : ''), onClick: () => setView('trending') }, '热门榜'),
-            ),
-          ),
-          h('main', { className: 'po-main' },
-            view === 'trending'
-              ? h('div', { className: 'po-wrap' }, h(TrendingView, { hasProject: !!project.data }))
-              : h('div', { className: 'po-wrap' },
-                h(Picker, {
-                  suggestions: project.suggestions,
-                  canCancel: !!project.data,
-                  onCancel: () => setPhase('report'),
-                  onDone: onProjectConfirmed,
-                }),
-                h('div', { className: 'po-note', style: { width: 'min(660px,100%)', margin: '10px auto 0' } }, '还没确认项目时也可以先看「热门榜」；技术栈扫描和 AI 推荐需要先在左边选好项目。'),
-              ),
-          ),
-        );
-      }
-
-      return h('div', { className: 'po-root' },
-        h('style', null, CSS),
-        h('header', { className: 'po-head' },
-          h('div', { className: 'po-brand' },
-            h('span', { className: 'po-logo' }, h(Icon, { size: 17 })),
-            h('div', null,
-              h('div', { className: 'po-title' }, '技术栈雷达'),
-              h('div', { className: 'po-sub' },
-                currentProject
-                  ? currentProject.name + ' · ' + currentProject.path + (currentProject.url ? ' · ' + currentProject.url : '')
-                  : '未选择项目'),
-            ),
-          ),
-          h('div', { className: 'po-nav' },
-            h('button', { className: 'po-chip' + (view === 'radar' ? ' active' : ''), onClick: () => setView('radar') }, '技术栈雷达'),
-            h('button', { className: 'po-chip' + (view === 'trending' ? ' active' : ''), onClick: () => setView('trending') }, '热门榜'),
-          ),
-          h('div', { className: 'po-head-right' },
-            view === 'radar' ? h('span', { className: 'po-sub' }, '检查于 ' + fmtTime(data.checkedAt)) : null,
-            view === 'radar' ? h('button', { className: 'po-btn', title: density === 'compact' ? '切换到舒适卡片' : '切换到紧凑卡片', onClick: () => switchDensity(density === 'compact' ? 'comfy' : 'compact') }, density === 'compact' ? '舒适视图' : '紧凑视图') : null,
-            view === 'radar' ? h('button', { className: 'po-btn primary', onClick: () => setOverviewOpen(true) }, 'AI 分析现状') : null,
-            h('button', { className: 'po-btn', onClick: () => setPhase('select') }, '切换项目'),
-            view === 'radar' ? h('button', { className: 'po-btn', disabled: refreshing || state.loading, onClick: refresh }, refreshing ? '重新比对中…' : '重新比对上游') : null,
-          ),
-        ),
-        h('main', { className: 'po-main' },
-          view === 'trending'
-            ? h('div', { className: 'po-wrap' }, h(TrendingView, { hasProject: !!currentProject }))
-            : h('div', { className: 'po-wrap' },
+      const stackBody = phase === 'select'
+        ? h('div', null,
+            h(Picker, {
+              suggestions: project.suggestions,
+              canCancel: !!project.data,
+              onCancel: () => setPhase('report'),
+              onDone: onProjectConfirmed,
+            }),
+            h('div', { className: 'po-note', style: { width: 'min(660px,100%)', margin: '10px auto 0' } },
+              '还没确认项目时右侧热门榜也能用；技术栈扫描与 AI 推荐需要先选项目。'),
+          )
+        : h('div', null,
             state.loading ? h('div', { className: 'po-loading' }, '正在读取仓库版本并比对上游最新版…（首次约 10 秒，之后走 6 小时缓存）') : null,
             state.error ? h('div', null,
               h('div', { className: 'po-alert' }, state.error),
@@ -1080,10 +1066,13 @@ window.__ModuleLoader__.load({
                 ),
                 h('label', { className: 'po-check' },
                   h('input', { type: 'checkbox', checked: hideQuiet, onChange: (event) => setHideQuiet(event.target.checked) }),
-                  '隐藏已最新/类型定义',
+                  '隐藏已最新',
                 ),
                 h('span', { style: { marginLeft: 'auto' } }),
                 h('span', { className: 'po-sub' }, '显示 ' + nf(rows.length) + ' / ' + nf(components.length)),
+                h('button', { className: 'po-btn', onClick: () => switchDensity(density === 'compact' ? 'comfy' : 'compact') }, density === 'compact' ? '舒适视图' : '紧凑视图'),
+                h('button', { className: 'po-btn primary', onClick: () => setOverviewOpen(true) }, 'AI 分析现状'),
+                h('button', { className: 'po-btn', disabled: refreshing || state.loading, onClick: refresh }, refreshing ? '重新比对中…' : '重新比对上游'),
               ),
               h('div', { className: 'po-chips' },
                 h('button', { className: 'po-chip' + (risk === 'all' ? ' active' : ''), onClick: () => setRisk('all') }, '全部 ', h('span', { className: 'c' }, nf(counts.all))),
@@ -1096,10 +1085,38 @@ window.__ModuleLoader__.load({
                 ? h('div', { className: 'po-grid ' + density }, ...rows.map((c) => h(Card, { key: c.id, component: c, onOpen: setDetail })))
                 : h('div', { className: 'po-empty' }, '当前筛选下没有组件。'),
               h('div', { className: 'po-note' },
-                h('div', null, '版本取自锁文件/清单里的已解析版本（bun.lock、package-lock.json、Cargo.lock 或 node_modules），最新版来自 npm registry、crates.io 与 endoflife.date。'),
-                h('div', null, '查询失败会标「待核验」并保留原因，不用旧值或猜测值填充；生产实际运行版本以部署读回为准。'),
+                h('div', null, '版本取自锁文件/清单里的已解析版本，最新版来自 npm registry、crates.io、PyPI、Go proxy 与 endoflife.date；查询失败标「待核验」。'),
+                h('div', null, '右侧热门榜每天一份快照，简介由官方翻译服务转成中文；AI 推荐会同时用你的技术栈与所选榜单。'),
               ),
             ) : null,
+          );
+
+      return h('div', { className: 'po-root' },
+        h('style', null, CSS),
+        h('header', { className: 'po-head' },
+          h('div', { className: 'po-brand' },
+            h('span', { className: 'po-logo' }, h(Icon, { size: 17 })),
+            h('div', null,
+              h('div', { className: 'po-title' }, '项目运维'),
+              h('div', { className: 'po-sub' },
+                currentProject ? currentProject.name + ' · ' + currentProject.path : '未确认项目'),
+            ),
+          ),
+          h('div', { className: 'po-head-right' },
+            h('span', { className: 'po-sub' }, data.checkedAt ? '检查于 ' + fmtTime(data.checkedAt) : ''),
+            h('button', { className: 'po-btn', onClick: () => setPhase('select') }, '切换项目'),
+          ),
+        ),
+        h('main', { className: 'po-main' },
+          h('div', { className: 'po-wrap' },
+            h('div', { className: 'po-dash' },
+              h('div', { className: 'po-dash-main' }, stackBody),
+              h('aside', { className: 'po-dash-side' }, h(TrendingView, {
+                compact: true,
+                hasProject: !!currentProject,
+                ecosystems,
+              })),
+            ),
           ),
         ),
         detail ? h(Detail, { component: detail, aiAvailable: data.aiAvailable, onClose: () => setDetail(null) }) : null,
