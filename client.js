@@ -437,14 +437,14 @@ window.__ModuleLoader__.load({
       const [mode, setMode] = useState('local');
       const [value, setValue] = useState('');
       const [busy, setBusy] = useState('');
-      const [error, setError] = useState('');
+      const [error, setError] = useState(null);
       const [preview, setPreview] = useState(null);
       const [browsing, setBrowsing] = useState(false);
 
       async function prepare(target) {
         const nextValue = typeof target === 'string' ? target : value;
         setBusy('prepare');
-        setError('');
+        setError(null);
         setPreview(null);
         try {
           const res = await fetch(PREPARE, {
@@ -454,10 +454,15 @@ window.__ModuleLoader__.load({
             body: JSON.stringify({ kind: mode, value: nextValue }),
           });
           const data = await res.json().catch(() => ({}));
-          if (!res.ok) throw new Error(data.error || 'HTTP ' + res.status);
+          if (!res.ok) {
+            const err = new Error(data.error || 'HTTP ' + res.status);
+            err.hints = data.hints;
+            err.recognized = data.recognized;
+            throw err;
+          }
           setPreview(data);
         } catch (err) {
-          setError(err && err.message ? err.message : String(err));
+          setError({ message: err && err.message ? err.message : String(err), hints: err && err.hints, recognized: err && err.recognized });
         } finally {
           setBusy('');
         }
@@ -491,15 +496,15 @@ window.__ModuleLoader__.load({
           '不会自动扫配置目录。选好之后点「校验」，确认预览里的项目再开始扫描；选错了随时可以切换。',
         ),
         h('div', { className: 'po-mode' },
-          h('button', { className: 'po-chip' + (mode === 'local' ? ' active' : ''), onClick: () => { setMode('local'); setPreview(null); setError(''); } }, '本地目录'),
-          h('button', { className: 'po-chip' + (mode === 'remote' ? ' active' : ''), onClick: () => { setMode('remote'); setPreview(null); setError(''); } }, '远程仓库'),
+          h('button', { className: 'po-chip' + (mode === 'local' ? ' active' : ''), onClick: () => { setMode('local'); setPreview(null); setError(null); } }, '本地目录'),
+          h('button', { className: 'po-chip' + (mode === 'remote' ? ' active' : ''), onClick: () => { setMode('remote'); setPreview(null); setError(null); } }, '远程仓库'),
         ),
         h('div', { className: 'po-field' },
           h('input', {
             className: 'po-input',
             placeholder: mode === 'local' ? '本地目录绝对路径，例如 /Users/you/code/repo' : 'https://github.com/owner/repo（或 gitee.com）',
             value,
-            onChange: (event) => { setValue(event.target.value); setPreview(null); },
+            onChange: (event) => { setValue(event.target.value); setPreview(null); setError(null); },
             onKeyDown: (event) => { if (event.key === 'Enter' && !busy) prepare(); },
           }),
           h('button', { className: 'po-btn', disabled: !!busy, onClick: () => prepare() }, busy === 'prepare' ? (mode === 'remote' ? '克隆中…' : '校验中…') : '校验'),
@@ -512,7 +517,23 @@ window.__ModuleLoader__.load({
               ...suggestions.map((item) => h('button', { key: item, onClick: () => { setMode('local'); setValue(item); setPreview(null); } }, item)),
             )
           : null,
-        error ? h('div', { className: 'po-alert', style: { marginTop: 12 } }, error) : null,
+        error
+          ? h('div', null,
+              h('div', { className: 'po-alert', style: { marginTop: 12 } }, error.message),
+              error.recognized && error.recognized.length
+                ? h('div', { className: 'po-note', style: { marginTop: 6 } }, '识别到项目标记：' + error.recognized.join('、') + '。这些生态暂时不做版本比对；想扫它需要在 stack 配置里扩展生态并实现对应解析。')
+                : null,
+              error.hints && error.hints.length
+                ? h('div', { className: 'po-sugg' },
+                    h('span', { className: 'po-note', style: { marginTop: 0 } }, '试试这些：'),
+                    ...error.hints.map((item) => h('button', {
+                      key: item,
+                      onClick: () => { setMode('local'); setValue(item); setPreview(null); setError(null); prepare(item); },
+                    }, item)),
+                  )
+                : null,
+            )
+          : null,
         preview
           ? h('div', { className: 'po-preview' },
               h('div', { className: 'row' }, h('span', { className: 'k' }, '项目'), h('span', { className: 'v' }, preview.name)),
@@ -545,7 +566,7 @@ window.__ModuleLoader__.load({
                 setMode('local');
                 setValue(picked);
                 setPreview(null);
-                setError('');
+                setError(null);
                 prepare(picked);
               },
             })

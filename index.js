@@ -110,7 +110,11 @@ export function apply(ctx, config) {
           const preview = await prepareProject(body, config);
           sendJson(res, 200, preview);
         } catch (error) {
-          sendJson(res, 400, { error: error instanceof Error ? error.message : String(error) });
+          sendJson(res, 400, {
+            error: error instanceof Error ? error.message : String(error),
+            hints: Array.isArray(error && error.hints) ? error.hints : undefined,
+            recognized: Array.isArray(error && error.recognized) ? error.recognized : undefined,
+          });
         }
       },
     }),

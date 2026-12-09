@@ -160,6 +160,44 @@ async function cloneOrPull(info) {
   return { path: target, cloned: true };
 }
 
+async function findManifestHints(root, stack, maxDepth = 6, limit = 5) {
+  const hints = [];
+  const skipSet = new Set(stack.scan.skipDirs);
+  const manifests = [stack.manifests.npm, stack.manifests.cargo].filter(Boolean);
+  const queue = [{ dir: root, depth: 0 }];
+  let visited = 0;
+  while (queue.length && hints.length < limit && visited < 3000) {
+    visited += 1;
+    const { dir, depth } = queue.shift();
+    if (depth > 0) {
+      try {
+        const names = await readdir(dir);
+        if (manifests.some((m) => names.includes(m))) hints.push(path.relative(root, dir) || '.');
+      } catch {
+        /* 忽略读不了的目录 */
+      }
+    }
+    if (depth >= maxDepth) continue;
+    let dirents;
+    try {
+      dirents = await readdir(dir, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    for (const entry of dirents) {
+      if (!entry.isDirectory() || entry.name.startsWith('.') || skipSet.has(entry.name)) continue;
+      queue.push({ dir: path.join(dir, entry.name), depth: depth + 1 });
+    }
+  }
+  return hints;
+}
+
+function selectionError(message, extra) {
+  const error = new Error(message);
+  if (extra) Object.assign(error, extra);
+  return error;
+}
+
 async function describeProject(kind, root, extra, stack) {
   const project = { kind, path: root, name: path.basename(root) };
   if (extra && extra.url) project.url = extra.url;
@@ -181,7 +219,17 @@ async function describeProject(kind, root, extra, stack) {
   } catch {
     composeFiles = [];
   }
+  const markers = [];
+  try {
+    const names = await readdir(root);
+    for (const marker of stack.recognize || []) {
+      if (names.includes(marker)) markers.push(marker);
+    }
+  } catch {
+    /* 忽略 */
+  }
   project.projects = { npm: npmDirs, cargo: cargoDirs, compose: composeFiles };
+  project.recognized = markers;
   project.detected = npmDirs.length + cargoDirs.length > 0;
   return project;
 }
@@ -202,14 +250,28 @@ export async function prepareProject(input, config) {
       throw new Error(file ? '这是一个文件，不是目录：' + root : '目录不存在：' + root);
     }
     const project = await describeProject('local', root, null, stack);
-    if (!project.detected) throw new Error('这个目录下没有找到 package.json 或 Cargo.toml（向下 3 层）');
+    if (!project.detected) {
+      const hints = await findManifestHints(root, stack);
+      const ecosystems = (stack.ecosystems || []).join(' / ');
+      const parts = [`这个目录下没有找到可扫描的清单（当前只扫 ${ecosystems || 'npm / cargo'}）。`];
+      if (project.recognized.length) parts.push('识别到项目标记：' + project.recognized.join('、') + '——这类生态暂时不支持版本比对。');
+      if (hints.length) parts.push('向下找有清单的目录：' + hints.join('、'));
+      else parts.push('向下 6 层也没有找到清单目录。');
+      throw selectionError(parts.join(' '), { hints, recognized: project.recognized });
+    }
     return project;
   }
 
   const info = parseRepoUrl(value, extraHosts);
   const cloned = await cloneOrPull(info);
   const project = await describeProject('remote', cloned.path, { url: info.url, cloned: cloned.cloned }, stack);
-  if (!project.detected) throw new Error('仓库克隆完成，但里面没有找到 package.json 或 Cargo.toml');
+  if (!project.detected) {
+    const hints = await findManifestHints(cloned.path, stack);
+    const parts = ['仓库克隆完成，但里面没有找到可扫描的清单。'];
+    if (project.recognized.length) parts.push('识别到项目标记：' + project.recognized.join('、') + '——这类生态暂时不支持版本比对。');
+    if (hints.length) parts.push('仓库里有清单的子目录：' + hints.join('、'));
+    throw selectionError(parts.join(' '), { hints: hints.map((item) => path.join(cloned.path, item)), recognized: project.recognized });
+  }
   return project;
 }
 

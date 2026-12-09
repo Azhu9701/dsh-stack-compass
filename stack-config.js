@@ -25,6 +25,8 @@ export const DEFAULT_STACK_CONFIG = {
     skipDirs: [
       'node_modules', '.git', '.jj', '.svn', 'dist', 'build', 'target', 'output', 'vendor',
       '.venv', 'venv', 'coverage', '.cache', '.next', '.nuxt', '__pycache__', 'migrations-applied-archive',
+      // macOS 系统目录：扫描家目录时避免无意义遍历
+      'Library', 'Applications', 'System', 'Volumes',
     ],
   },
   infra: {
@@ -51,6 +53,9 @@ export const DEFAULT_STACK_CONFIG = {
     // rust-toolchain.toml
     rust: true,
   },
+  // 认得但不是"可比对版本"的项目标记：命中时提示用户这类项目暂不支持版本比对，
+  // 而不是笼统说"没找到清单"。可按需增删。
+  recognize: ['Makefile', 'CMakeLists.txt', 'go.mod', 'pyproject.toml', 'pom.xml', 'build.gradle', 'Gemfile', 'composer.json'],
   // 源码引用扫描（AI 用途证据）接受的扩展名，按生态。
   usage: {
     exts: {

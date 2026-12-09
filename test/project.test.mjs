@@ -97,3 +97,37 @@ test('browseDirectories 拒绝相对路径与不存在的目录', async () => {
   await assert.rejects(() => browseDirectories('relative/dir'), /绝对路径/);
   await assert.rejects(() => browseDirectories('/tmp/nope-not-here-999'), /目录不存在/);
 });
+
+test('没有清单但识别到 Makefile：报错说明生态不支持，而不是笼统没找到', async () => {
+  const markerDir = path.join(here, '..', 'fixtures', 'marker-only');
+  await assert.rejects(
+    () => prepareProject({ kind: 'local', value: markerDir }),
+    (error) => {
+      assert.match(error.message, /识别到项目标记：Makefile/);
+      assert.match(error.message, /暂不支持|不支持版本比对/);
+      assert.deepEqual(error.recognized, ['Makefile']);
+      return true;
+    },
+  );
+});
+
+test('扫描深度内没有清单时，给出更深的 hint 目录', async () => {
+  const { mkdtemp, mkdir, writeFile, rm } = await import('node:fs/promises');
+  const os = await import('node:os');
+  const tmp = await mkdtemp(path.join(os.tmpdir(), 'po-deep-'));
+  const deep = path.join(tmp, 'a', 'b', 'c', 'project');
+  await mkdir(deep, { recursive: true });
+  await writeFile(path.join(deep, 'package.json'), '{"name":"deep"}');
+  try {
+    await assert.rejects(
+      () => prepareProject({ kind: 'local', value: tmp }),
+      (error) => {
+        assert.ok(Array.isArray(error.hints), '应带 hints');
+        assert.ok(error.hints.includes(path.join('a', 'b', 'c', 'project')), 'hints 应包含深层目录，实际：' + JSON.stringify(error.hints));
+        return true;
+      },
+    );
+  } finally {
+    await rm(tmp, { recursive: true, force: true });
+  }
+});
