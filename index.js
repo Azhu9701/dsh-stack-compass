@@ -1,16 +1,28 @@
 // Host half of dsh-project-ops.
-// 提供两个同源接口：
-//   GET  /project-ops/stack-report   扫描仓库版本，对比上游最新版
-//   POST /project-ops/ai-interpret   用 DSH 的 LLM 服务解读某个组件的好处与风险
-// 不直连数据库、不执行仓库命令，只读清单与锁文件。
+//
+// 交互顺序：用户先手动选项目（本地目录或 https 仓库地址）→ 校验/克隆 → 确认 →
+// 之后才扫描。没有确认过项目时，扫描接口直接返回 no-project，前端展示选择页，
+// 不再按配置目录自动扫。
+//
+// 接口：
+//   GET    /project-ops/project           当前已确认的项目 + 候选建议
+//   POST   /project-ops/project/prepare   校验本地目录 / 克隆或更新远程仓库，返回预览
+//   POST   /project-ops/project/confirm   确认并写入状态
+//   DELETE /project-ops/project           清除选择（重新选项目）
+//   GET    /project-ops/stack-report      扫描已确认项目
+//   POST   /project-ops/ai-interpret      用 DSH 的 LLM 服务解读组件用途与升级得失
 
 import path from 'node:path';
 import process from 'node:process';
 import { createLatestCache, scanRoots } from './scanner.js';
 import { interpretComponent, llmAvailable } from './ai.js';
+import { clearState, confirmProject, parseRepoUrl, prepareProject, readState } from './project.js';
 
 export const inject = ['webServer'];
 
+const PROJECT_ROUTE = '/project-ops/project';
+const PREPARE_ROUTE = '/project-ops/project/prepare';
+const CONFIRM_ROUTE = '/project-ops/project/confirm';
 const REPORT_ROUTE = '/project-ops/stack-report';
 const AI_ROUTE = '/project-ops/ai-interpret';
 const MAX_BODY_BYTES = 256 * 1024;
@@ -43,23 +55,83 @@ function readBody(req) {
   });
 }
 
-function resolveRoots(config) {
-  const fromEnv = typeof process.env.PROJECT_OPS_ROOTS === 'string' ? process.env.PROJECT_OPS_ROOTS.trim() : '';
-  if (fromEnv) {
-    return fromEnv
-      .split(path.delimiter)
-      .map((item) => item.trim())
-      .filter(Boolean)
-      .map((item) => path.resolve(item));
-  }
+async function jsonBody(req) {
+  const raw = await readBody(req);
+  return raw ? JSON.parse(raw) : {};
+}
+
+function suggestionsOf(config) {
   const list = config && Array.isArray(config.roots) ? config.roots : [];
-  const roots = list
+  return list
     .filter((item) => typeof item === 'string' && item.trim() !== '')
     .map((item) => path.resolve(item));
-  return roots.length ? roots : [process.cwd()];
 }
 
 export function apply(ctx, config) {
+  ctx.effect(() =>
+    ctx.webServer.register({
+      kind: 'exact',
+      path: PROJECT_ROUTE,
+      handler: async (req, res) => {
+        if (req.method === 'GET') {
+          const state = await readState();
+          sendJson(res, 200, {
+            project: state.project,
+            suggestions: suggestionsOf(config),
+            supportedHosts: ['github.com', 'gitee.com', 'gitlab.com', 'codeberg.org'],
+          });
+          return;
+        }
+        if (req.method === 'DELETE') {
+          await clearState();
+          sendJson(res, 200, { project: null });
+          return;
+        }
+        sendJson(res, 405, { error: 'method-not-allowed' });
+      },
+    }),
+  );
+
+  ctx.effect(() =>
+    ctx.webServer.register({
+      kind: 'exact',
+      path: PREPARE_ROUTE,
+      handler: async (req, res) => {
+        if (req.method !== 'POST') {
+          sendJson(res, 405, { error: 'method-not-allowed' });
+          return;
+        }
+        try {
+          const body = await jsonBody(req);
+          const preview = await prepareProject(body, config);
+          sendJson(res, 200, preview);
+        } catch (error) {
+          sendJson(res, 400, { error: error instanceof Error ? error.message : String(error) });
+        }
+      },
+    }),
+  );
+
+  ctx.effect(() =>
+    ctx.webServer.register({
+      kind: 'exact',
+      path: CONFIRM_ROUTE,
+      handler: async (req, res) => {
+        if (req.method !== 'POST') {
+          sendJson(res, 405, { error: 'method-not-allowed' });
+          return;
+        }
+        try {
+          const body = await jsonBody(req);
+          const project = await confirmProject(body);
+          sendJson(res, 200, { project });
+        } catch (error) {
+          sendJson(res, 400, { error: error instanceof Error ? error.message : String(error) });
+        }
+      },
+    }),
+  );
+
   ctx.effect(() =>
     ctx.webServer.register({
       kind: 'exact',
@@ -67,6 +139,11 @@ export function apply(ctx, config) {
       handler: async (req, res) => {
         if (req.method !== 'GET') {
           sendJson(res, 405, { error: 'method-not-allowed' });
+          return;
+        }
+        const state = await readState();
+        if (!state.project || typeof state.project.path !== 'string') {
+          sendJson(res, 409, { error: 'no-project', message: '还没有确认要扫描的项目' });
           return;
         }
         let force = false;
@@ -77,8 +154,12 @@ export function apply(ctx, config) {
           force = false;
         }
         try {
-          const report = await scanRoots({ roots: resolveRoots(config), force, cache: latestCache });
-          sendJson(res, 200, { ...report, aiAvailable: llmAvailable(ctx) });
+          const report = await scanRoots({ roots: [state.project.path], force, cache: latestCache });
+          sendJson(res, 200, {
+            ...report,
+            project: state.project,
+            aiAvailable: llmAvailable(ctx),
+          });
         } catch (error) {
           sendJson(res, 500, { error: 'scan-failed: ' + (error instanceof Error ? error.message : String(error)) });
         }
@@ -101,8 +182,7 @@ export function apply(ctx, config) {
         }
         let payload;
         try {
-          const raw = await readBody(req);
-          payload = raw ? JSON.parse(raw) : {};
+          payload = await jsonBody(req);
         } catch (error) {
           sendJson(res, 400, { error: 'bad-request-body: ' + (error instanceof Error ? error.message : String(error)) });
           return;
@@ -117,3 +197,6 @@ export function apply(ctx, config) {
     }),
   );
 }
+
+// 供测试引用，避免未使用告警
+export const _internal = { parseRepoUrl };

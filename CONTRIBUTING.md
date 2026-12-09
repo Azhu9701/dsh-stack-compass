@@ -13,6 +13,10 @@ node --test test/
 node examples/scan-cli.mjs fixtures/sample-repo --offline
 ```
 
+## 项目选择与状态
+
+项目由用户手动确认，存在 `~/.dsh/project-ops/state.json`；远程仓库浅克隆到 `~/.dsh/project-ops/repos` 下。不要加"自动扫描某目录"的默认行为，也不要扩大允许的仓库站点白名单而不写测试。单测里可以用 `PROJECT_OPS_STATE_DIR` 指向临时目录。
+
 ## 设计约束（请先读）
 
 1. **Unknown > Guess**：拿不到版本就标 `unknown` 并说明原因，不填默认值、不用字符串相似度猜。

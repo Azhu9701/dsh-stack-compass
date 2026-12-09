@@ -10,6 +10,9 @@ window.__ModuleLoader__.load({
     const { useState, useEffect, useCallback } = React;
 
     const REPORT = '/project-ops/stack-report';
+    const PROJECT = '/project-ops/project';
+    const PREPARE = '/project-ops/project/prepare';
+    const CONFIRM = '/project-ops/project/confirm';
     const AI = '/project-ops/ai-interpret';
     const DENSITY_KEY = 'project-ops-density';
 
@@ -97,6 +100,20 @@ window.__ModuleLoader__.load({
 .po-ai .top { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
 .po-ai .badge { font-size:10px; padding:1px 7px; border-radius:999px; background: rgba(167,139,250,.15); color:#a78bfa; border:1px solid rgba(167,139,250,.4); }
 .po-ai .grow { margin-left:auto; }
+.po-pick { max-width:660px; margin:26px auto 0; }
+.po-pick h2 { margin:0 0 4px; font-size:15px; }
+.po-pick .desc { font-size:12px; color: var(--dsw-alias-label-secondary, #94a3b8); margin-bottom:14px; line-height:1.6; }
+.po-mode { display:flex; gap:6px; margin-bottom:10px; }
+.po-field { display:flex; gap:8px; }
+.po-field .po-input { flex:1 1 auto; min-width:0; }
+.po-sugg { display:flex; gap:6px; flex-wrap:wrap; margin:8px 0 0; }
+.po-sugg button { border:1px dashed var(--dsw-alias-border-l1, rgba(148,163,184,.3)); background:transparent; color: var(--dsw-alias-label-secondary, #94a3b8); border-radius:6px; padding:3px 8px; font-size:11px; cursor:pointer; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+.po-sugg button:hover { border-color: var(--dsw-alias-brand-primary, #3b82f6); color: inherit; }
+.po-preview { margin-top:12px; border:1px solid var(--dsw-alias-border-l1, rgba(148,163,184,.22)); border-radius:10px; padding:12px 13px; background: var(--dsw-alias-bg-layer-2, rgba(148,163,184,.05)); }
+.po-preview .row { display:flex; justify-content:space-between; gap:12px; font-size:12px; padding:3px 0; }
+.po-preview .row .k { color: var(--dsw-alias-label-secondary, #94a3b8); white-space:nowrap; }
+.po-preview .row .v { text-align:right; word-break:break-all; }
+.po-preview .foot { display:flex; gap:8px; justify-content:flex-end; margin-top:10px; }
 .po-note { margin-top:10px; font-size:10.5px; line-height:1.6; color: var(--dsw-alias-label-secondary, #94a3b8); }
 .po-loading { padding:28px 12px; text-align:center; color: var(--dsw-alias-label-secondary, #94a3b8); }
 `;
@@ -288,8 +305,111 @@ window.__ModuleLoader__.load({
         ));
     }
 
+    function Picker(props) {
+      const [mode, setMode] = useState('local');
+      const [value, setValue] = useState('');
+      const [busy, setBusy] = useState('');
+      const [error, setError] = useState('');
+      const [preview, setPreview] = useState(null);
+
+      async function prepare() {
+        setBusy('prepare');
+        setError('');
+        setPreview(null);
+        try {
+          const res = await fetch(PREPARE, {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ kind: mode, value }),
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) throw new Error(data.error || 'HTTP ' + res.status);
+          setPreview(data);
+        } catch (err) {
+          setError(err && err.message ? err.message : String(err));
+        } finally {
+          setBusy('');
+        }
+      }
+
+      async function confirm() {
+        if (!preview) return;
+        setBusy('confirm');
+        setError('');
+        try {
+          const res = await fetch(CONFIRM, {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ kind: preview.kind, path: preview.path, name: preview.name, url: preview.url }),
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) throw new Error(data.error || 'HTTP ' + res.status);
+          props.onDone(data.project);
+        } catch (err) {
+          setError(err && err.message ? err.message : String(err));
+          setBusy('');
+        }
+      }
+
+      const suggestions = Array.isArray(props.suggestions) ? props.suggestions : [];
+
+      return h('div', { className: 'po-pick' },
+        h('h2', null, props.canCancel ? '切换要扫描的项目' : '先选择要扫描的项目'),
+        h('div', { className: 'desc' },
+          '不会自动扫配置目录。选好之后点「校验」，确认预览里的项目再开始扫描；选错了随时可以切换。',
+        ),
+        h('div', { className: 'po-mode' },
+          h('button', { className: 'po-chip' + (mode === 'local' ? ' active' : ''), onClick: () => { setMode('local'); setPreview(null); setError(''); } }, '本地目录'),
+          h('button', { className: 'po-chip' + (mode === 'remote' ? ' active' : ''), onClick: () => { setMode('remote'); setPreview(null); setError(''); } }, '远程仓库'),
+        ),
+        h('div', { className: 'po-field' },
+          h('input', {
+            className: 'po-input',
+            placeholder: mode === 'local' ? '本地目录绝对路径，例如 /Users/you/code/repo' : 'https://github.com/owner/repo（或 gitee.com）',
+            value,
+            onChange: (event) => { setValue(event.target.value); setPreview(null); },
+            onKeyDown: (event) => { if (event.key === 'Enter' && !busy) prepare(); },
+          }),
+          h('button', { className: 'po-btn', disabled: !!busy, onClick: prepare }, busy === 'prepare' ? (mode === 'remote' ? '克隆中…' : '校验中…') : '校验'),
+        ),
+        suggestions.length
+          ? h('div', { className: 'po-sugg' },
+              ...suggestions.map((item) => h('button', { key: item, onClick: () => { setMode('local'); setValue(item); setPreview(null); } }, item)),
+            )
+          : null,
+        error ? h('div', { className: 'po-alert', style: { marginTop: 12 } }, error) : null,
+        preview
+          ? h('div', { className: 'po-preview' },
+              h('div', { className: 'row' }, h('span', { className: 'k' }, '项目'), h('span', { className: 'v' }, preview.name)),
+              h('div', { className: 'row' }, h('span', { className: 'k' }, '路径'), h('span', { className: 'v' }, preview.path)),
+              preview.url ? h('div', { className: 'row' }, h('span', { className: 'k' }, '仓库'), h('span', { className: 'v' }, preview.url + (preview.cloned === false ? '（已更新）' : preview.cloned === true ? '（刚克隆）' : ''))) : null,
+              h('div', { className: 'row' }, h('span', { className: 'k' }, '检测到'), h('span', { className: 'v' },
+                'npm ' + (preview.projects.npm.length) + ' 个 · Cargo ' + (preview.projects.cargo.length) + ' 个' + (preview.projects.compose.length ? ' · compose ' + preview.projects.compose.length + ' 个' : ''),
+              )),
+              h('div', { className: 'row' }, h('span', { className: 'k' }, '包含'), h('span', { className: 'v' },
+                [...preview.projects.npm, ...preview.projects.cargo].slice(0, 6).join('、') || '—',
+              )),
+              h('div', { className: 'foot' },
+                props.canCancel ? h('button', { className: 'po-btn', onClick: props.onCancel }, '取消') : null,
+                h('button', { className: 'po-btn primary', disabled: busy === 'confirm', onClick: confirm }, busy === 'confirm' ? '确认中…' : '确认并开始扫描'),
+              ),
+            )
+          : null,
+        props.canCancel ? h('div', { className: 'foot', style: { display: 'flex', justifyContent: 'flex-end', marginTop: 10 } },
+          h('button', { className: 'po-btn', onClick: props.onCancel }, '返回当前项目'),
+        ) : null,
+        h('div', { className: 'po-note' },
+          '远程仓库只接受 https 地址（github.com / gitee.com / gitlab.com / codeberg.org），浅克隆到 ~/.dsh/project-ops/repos 下；只读解析，不执行仓库里的任何脚本。',
+        ),
+      );
+    }
+
     function Panel() {
-      const [state, setState] = useState({ loading: true, error: '', data: null });
+      const [phase, setPhase] = useState('boot');
+      const [project, setProject] = useState({ data: null, suggestions: [] });
+      const [state, setState] = useState({ loading: false, error: '', data: null });
       const [refreshing, setRefreshing] = useState(false);
       const [risk, setRisk] = useState('all');
       const [sort, setSort] = useState('risk');
@@ -305,9 +425,27 @@ window.__ModuleLoader__.load({
         }
       });
 
-      const load = useCallback(async (force) => {
+      const loadProject = useCallback(async () => {
+        try {
+          const res = await fetch(PROJECT, { credentials: 'same-origin', cache: 'no-store' });
+          const data = await res.json();
+          setProject({ data: data.project || null, suggestions: Array.isArray(data.suggestions) ? data.suggestions : [] });
+          return data.project || null;
+        } catch {
+          setProject({ data: null, suggestions: [] });
+          return null;
+        }
+      }, []);
+
+      const loadReport = useCallback(async (force) => {
+        setState((prev) => ({ ...prev, loading: true, error: '' }));
         try {
           const res = await fetch(REPORT + (force ? '?refresh=1' : ''), { credentials: 'same-origin', cache: 'no-store' });
+          if (res.status === 409) {
+            setState({ loading: false, error: '', data: null });
+            setPhase('select');
+            return;
+          }
           let data;
           try {
             data = await res.json();
@@ -325,7 +463,17 @@ window.__ModuleLoader__.load({
         }
       }, []);
 
-      useEffect(() => { load(false); }, [load]);
+      useEffect(() => {
+        (async () => {
+          const current = await loadProject();
+          if (current) {
+            setPhase('report');
+            await loadReport(false);
+          } else {
+            setPhase('select');
+          }
+        })();
+      }, [loadProject, loadReport]);
 
       useEffect(() => {
         if (!detail) return undefined;
@@ -341,8 +489,15 @@ window.__ModuleLoader__.load({
 
       async function refresh() {
         setRefreshing(true);
-        await load(true);
+        await loadReport(true);
         setRefreshing(false);
+      }
+
+      async function onProjectConfirmed(saved) {
+        setProject((prev) => ({ ...prev, data: saved }));
+        setPhase('report');
+        setDetail(null);
+        await loadReport(true);
       }
 
       const data = state.data || {};
@@ -372,7 +527,36 @@ window.__ModuleLoader__.load({
       rows = rows.slice().sort(sorters[sort] || sorters.risk);
 
       const actionable = (summary.high || 0) + (summary.medium || 0) + (summary.low || 0);
-      const roots = Array.isArray(data.roots) ? data.roots : [];
+      const currentProject = data.project || project.data;
+
+      if (phase === 'boot') {
+        return h('div', { className: 'po-root' },
+          h('style', null, CSS),
+          h('div', { className: 'po-loading' }, '正在读取项目选择…'),
+        );
+      }
+
+      if (phase === 'select') {
+        return h('div', { className: 'po-root' },
+          h('style', null, CSS),
+          h('header', { className: 'po-head' },
+            h('div', { className: 'po-brand' },
+              h('span', { className: 'po-logo' }, h(Icon, { size: 17 })),
+              h('div', null, h('div', { className: 'po-title' }, '技术栈雷达'), h('div', { className: 'po-sub' }, '先选项目，不会自动扫描')),
+            ),
+          ),
+          h('main', { className: 'po-main' },
+            h('div', { className: 'po-wrap' },
+              h(Picker, {
+                suggestions: project.suggestions,
+                canCancel: !!project.data,
+                onCancel: () => setPhase('report'),
+                onDone: onProjectConfirmed,
+              }),
+            ),
+          ),
+        );
+      }
 
       return h('div', { className: 'po-root' },
         h('style', null, CSS),
@@ -381,15 +565,16 @@ window.__ModuleLoader__.load({
             h('span', { className: 'po-logo' }, h(Icon, { size: 17 })),
             h('div', null,
               h('div', { className: 'po-title' }, '技术栈雷达'),
-              h('div', { className: 'po-sub' }, roots.length ? roots.join('、') : '未配置扫描目录')),
+              h('div', { className: 'po-sub' },
+                currentProject
+                  ? currentProject.name + ' · ' + currentProject.path + (currentProject.url ? ' · ' + currentProject.url : '')
+                  : '未选择项目'),
+            ),
           ),
           h('div', { className: 'po-head-right' },
             h('span', { className: 'po-sub' }, '检查于 ' + fmtTime(data.checkedAt)),
-            h('button', {
-              className: 'po-btn',
-              title: density === 'compact' ? '切换到舒适卡片' : '切换到紧凑卡片',
-              onClick: () => switchDensity(density === 'compact' ? 'comfy' : 'compact'),
-            }, density === 'compact' ? '舒适视图' : '紧凑视图'),
+            h('button', { className: 'po-btn', title: density === 'compact' ? '切换到舒适卡片' : '切换到紧凑卡片', onClick: () => switchDensity(density === 'compact' ? 'comfy' : 'compact') }, density === 'compact' ? '舒适视图' : '紧凑视图'),
+            h('button', { className: 'po-btn', onClick: () => setPhase('select') }, '切换项目'),
             h('button', { className: 'po-btn', disabled: refreshing || state.loading, onClick: refresh }, refreshing ? '重新比对中…' : '重新比对上游'),
           ),
         ),
@@ -398,7 +583,7 @@ window.__ModuleLoader__.load({
             state.loading ? h('div', { className: 'po-loading' }, '正在读取仓库版本并比对上游最新版…（首次约 10 秒，之后走 6 小时缓存）') : null,
             state.error ? h('div', null,
               h('div', { className: 'po-alert' }, state.error),
-              h('button', { className: 'po-btn', onClick: () => load(false) }, '重试'),
+              h('button', { className: 'po-btn', onClick: () => loadReport(false) }, '重试'),
             ) : null,
             !state.loading && !state.error ? h('div', null,
               h('div', { className: 'po-stats' },
@@ -431,14 +616,10 @@ window.__ModuleLoader__.load({
               ),
               h('div', { className: 'po-chips' },
                 h('button', { className: 'po-chip' + (risk === 'all' ? ' active' : ''), onClick: () => setRisk('all') }, '全部 ', h('span', { className: 'c' }, nf(counts.all))),
-                ...RISK_ORDER.map((key) => h('button', {
-                  key,
-                  className: 'po-chip' + (risk === key ? ' active' : ''),
-                  onClick: () => setRisk(key),
-                },
-                h('span', { className: 'sw', style: { background: RISK[key].color } }),
-                RISK[key].label,
-                h('span', { className: 'c' }, nf(counts[key] || 0)))),
+                ...RISK_ORDER.map((key) => h('button', { key, className: 'po-chip' + (risk === key ? ' active' : ''), onClick: () => setRisk(key) },
+                  h('span', { className: 'sw', style: { background: RISK[key].color } }),
+                  RISK[key].label,
+                  h('span', { className: 'c' }, nf(counts[key] || 0)))),
               ),
               rows.length
                 ? h('div', { className: 'po-grid ' + density }, ...rows.map((c) => h(Card, { key: c.id, component: c, onOpen: setDetail })))

@@ -1,0 +1,71 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import path from 'node:path';
+import os from 'node:os';
+import { mkdtemp, readFile } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
+import {
+  clearState,
+  confirmProject,
+  parseRepoUrl,
+  prepareProject,
+  readState,
+} from '../project.js';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const fixture = path.join(here, '..', 'fixtures', 'sample-repo');
+
+test('parseRepoUrl 接受公开 https 仓库并归一化', () => {
+  assert.equal(parseRepoUrl('https://github.com/owner/repo').url, 'https://github.com/owner/repo');
+  assert.equal(parseRepoUrl('https://github.com/owner/repo.git').repo, 'repo');
+  assert.equal(parseRepoUrl('https://gitee.com/owner/仓库名').slug, 'gitee.com/owner/仓库名');
+});
+
+test('parseRepoUrl 拒绝 ssh / file / 带凭据 / 未知站点 / 缺 owner', () => {
+  assert.throws(() => parseRepoUrl('git@github.com:owner/repo.git'), /只支持 https/);
+  assert.throws(() => parseRepoUrl('file:///tmp/repo'), /只支持 https/);
+  assert.throws(() => parseRepoUrl('https://user:pass@github.com/owner/repo'), /账号密码/);
+  assert.throws(() => parseRepoUrl('https://example.com/owner/repo'), /暂不支持/);
+  assert.throws(() => parseRepoUrl('https://github.com/owner'), /owner\/repo/);
+});
+
+test('prepareProject 校验本地目录并给出清单概览', async () => {
+  const preview = await prepareProject({ kind: 'local', value: fixture });
+  assert.equal(preview.kind, 'local');
+  assert.equal(preview.name, 'sample-repo');
+  assert.equal(preview.detected, true);
+  assert.ok(preview.projects.npm.includes('.'));
+  assert.ok(preview.projects.cargo.includes('sub-api'));
+  assert.deepEqual(preview.projects.compose, ['docker-compose.yml']);
+});
+
+test('prepareProject 拒绝相对路径和不存在的目录', async () => {
+  await assert.rejects(() => prepareProject({ kind: 'local', value: 'relative/path' }), /绝对路径/);
+  await assert.rejects(() => prepareProject({ kind: 'local', value: '/tmp/definitely-not-here-12345' }), /目录不存在/);
+});
+
+test('prepareProject 在远程模式下先拒绝非法地址，不触发克隆', async () => {
+  await assert.rejects(() => prepareProject({ kind: 'remote', value: 'ssh://git@github.com/o/r' }), /只支持 https/);
+});
+
+test('confirmProject 写入状态、clearState 清除，远程路径必须在缓存目录内', async () => {
+  const tmp = await mkdtemp(path.join(os.tmpdir(), 'project-ops-state-'));
+  process.env.PROJECT_OPS_STATE_DIR = tmp;
+  try {
+    const saved = await confirmProject({ kind: 'local', path: fixture });
+    assert.equal(saved.path, fixture);
+    assert.ok(saved.confirmedAt);
+    const state = await readState();
+    assert.equal(state.project.path, fixture);
+    const raw = JSON.parse(await readFile(path.join(tmp, 'state.json'), 'utf8'));
+    assert.equal(raw.project.name, 'sample-repo');
+
+    await assert.rejects(() => confirmProject({ kind: 'remote', path: fixture }), /缓存目录/);
+
+    await clearState();
+    const cleared = await readState();
+    assert.equal(cleared.project, null);
+  } finally {
+    delete process.env.PROJECT_OPS_STATE_DIR;
+  }
+});

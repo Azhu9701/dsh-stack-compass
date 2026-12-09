@@ -23,6 +23,20 @@
 
 3. 侧栏出现 **项目运维**，点进去就是技术栈雷达。
 
+## 第一次打开：手动选择项目
+
+插件**不会**按配置目录自动扫描。打开面板时先进入选择页：
+
+1. 选「本地目录」或「远程仓库」；
+2. 填路径或 https 仓库地址，点「校验」；
+3. 预览里确认项目名、路径、检测到的 npm / Cargo / compose 清单；
+4. 点「确认并开始扫描」才真正拉数据。
+
+选错随时点右上角「切换项目」。选择结果存在 `~/.dsh/project-ops/state.json`，重启后仍然有效。
+
+- **本地目录**：必须是绝对路径，且向下 3 层内能找到 `package.json` 或 `Cargo.toml`。
+- **远程仓库**：只接受 https 地址（github.com、gitee.com、gitlab.com、codeberg.org、bitbucket.org），浅克隆到 `~/.dsh/project-ops/repos/<host>/<owner>/<repo>`；已存在时执行 `git pull --ff-only` 更新。只读解析，不执行仓库里的脚本。
+
 ## 配置
 
 插件读取宿主行配置里的 `config`：
@@ -35,7 +49,8 @@
       - /Users/you/code/your-repo
 ```
 
-- `roots`：要扫描的仓库根目录列表；留空时扫描进程工作目录。环境变量 `PROJECT_OPS_ROOTS` 优先于配置，多个路径用系统分隔符（macOS/Linux 是 `:`）。
+- `roots`：**只作为选择页的建议项**（点一下填进输入框），不再自动扫描；想省事可以先在这里列几个常用仓库。
+- `allowedHosts`（可选）：额外允许的 https 仓库站点，例如 `['git.example.com']`。
 - `ai`（可选）：固定 AI 解读使用的模型，例如 `{ provider: "deepseek", model: "deepseek-chat" }`；不填就用 DSH 当前默认模型，或第一个可用模型。
 
 多个仓库：
@@ -53,6 +68,7 @@
 | 最新版本 | npm registry、crates.io、endoflife.date、GitHub Releases |
 | 基础设施 | `docker-compose*.yml` 的镜像 tag（如 `postgres:19.0-alpine`），EOL 来自 endoflife.date |
 | 工具链 | `packageManager`、`engines.node`、`.nvmrc`、`rust-toolchain.toml` |
+| 项目来源 | 用户在面板里确认的本地目录或克隆下来的远程仓库（`~/.dsh/project-ops/state.json`） |
 | 缓存 | 上游查询结果缓存 6 小时；面板上的「重新比对上游」强制刷新 |
 
 原则：拿不到就标「待核验」并带上失败原因，不用旧值、默认值或猜测值填充。
