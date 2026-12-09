@@ -17,6 +17,7 @@ window.__ModuleLoader__.load({
     const OVERVIEW = '/project-ops/ai-overview';
     const PROBE = '/project-ops/ecosystem/probe';
     const ADAPTERS = '/project-ops/ecosystem/adapters';
+    const WORKSPACES = '/project-ops/workspaces';
     const TRENDING = '/project-ops/trending';
     const RECOMMEND = '/project-ops/ai-recommend';
     const AI = '/project-ops/ai-interpret';
@@ -112,6 +113,12 @@ window.__ModuleLoader__.load({
 .po-mode { display:flex; gap:6px; margin-bottom:10px; }
 .po-field { display:flex; gap:8px; }
 .po-field .po-input { flex:1 1 auto; min-width:0; }
+.po-ws { display:grid; grid-template-columns:repeat(auto-fill,minmax(240px,1fr)); gap:8px; margin:12px 0 4px; }
+.po-ws-item { text-align:left; border:1px solid var(--dsw-alias-border-l1, rgba(148,163,184,.22)); border-radius:9px; padding:8px 10px; background: var(--dsw-alias-bg-layer-1, #111827); color:inherit; font:inherit; cursor:pointer; display:flex; flex-direction:column; gap:2px; }
+.po-ws-item:hover { border-color: var(--dsw-alias-brand-primary, #3b82f6); }
+.po-ws-name { font-weight:650; font-size:12.5px; display:flex; align-items:center; gap:6px; }
+.po-ws-meta { font-size:10.5px; color: var(--dsw-alias-label-secondary, #94a3b8); }
+.po-ws-path { font-size:10px; color: var(--dsw-alias-label-secondary, #94a3b8); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .po-sugg { display:flex; gap:6px; flex-wrap:wrap; margin:8px 0 0; }
 .po-sugg button { border:1px dashed var(--dsw-alias-border-l1, rgba(148,163,184,.3)); background:transparent; color: var(--dsw-alias-label-secondary, #94a3b8); border-radius:6px; padding:3px 8px; font-size:11px; cursor:pointer; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
 .po-sugg button:hover { border-color: var(--dsw-alias-brand-primary, #3b82f6); color: inherit; }
@@ -186,6 +193,19 @@ window.__ModuleLoader__.load({
       if (Number.isNaN(date.getTime())) return iso;
       const pad = (n) => String(n).padStart(2, '0');
       return `${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+    }
+
+    function fmtRelative(iso) {
+      if (!iso) return '—';
+      const time = Date.parse(iso);
+      if (!Number.isFinite(time)) return '—';
+      const minutes = Math.round((Date.now() - time) / 60000);
+      if (minutes < 60) return Math.max(1, minutes) + ' 分钟前';
+      const hours = Math.round(minutes / 60);
+      if (hours < 24) return hours + ' 小时前';
+      const days = Math.round(hours / 24);
+      if (days < 30) return days + ' 天前';
+      return new Date(time).toISOString().slice(0, 10);
     }
 
     function behindWeight(component) {
@@ -563,6 +583,30 @@ window.__ModuleLoader__.load({
       const [preview, setPreview] = useState(null);
       const [browsing, setBrowsing] = useState(false);
       const [probing, setProbing] = useState(false);
+      const [workspaces, setWorkspaces] = useState([]);
+      const [showAllWorkspaces, setShowAllWorkspaces] = useState(false);
+
+      useEffect(() => {
+        let alive = true;
+        (async () => {
+          try {
+            const res = await fetch(WORKSPACES, { credentials: 'same-origin', cache: 'no-store' });
+            const data = await res.json().catch(() => ({}));
+            if (alive && Array.isArray(data.workspaces)) setWorkspaces(data.workspaces);
+          } catch {
+            /* 读不到就只显示手动输入 */
+          }
+        })();
+        return () => { alive = false; };
+      }, []);
+
+      function pickWorkspace(target) {
+        setMode('local');
+        setValue(target);
+        setPreview(null);
+        setError(null);
+        prepare(target);
+      }
 
       async function prepare(target) {
         const nextValue = typeof target === 'string' ? target : value;
@@ -638,6 +682,27 @@ window.__ModuleLoader__.load({
             ? h('button', { className: 'po-btn', disabled: !value.trim(), onClick: () => setProbing(true) }, 'AI 探索生态')
             : null,
         ),
+        workspaces.length
+          ? h('div', null,
+              h('div', { className: 'po-sub', style: { marginTop: 14 } },
+                'DSH 里正在开发的项目（' + workspaces.length + ' 个，点一下直接校验）'),
+              h('div', { className: 'po-ws' },
+                ...(showAllWorkspaces ? workspaces : workspaces.slice(0, 6)).map((ws) => h('button', {
+                  key: ws.path,
+                  className: 'po-ws-item',
+                  title: ws.path,
+                  onClick: () => pickWorkspace(ws.path),
+                },
+                  h('span', { className: 'po-ws-name' }, ws.name, ws.detected ? h('span', { className: 'po-badge same' }, '含清单') : null),
+                  h('span', { className: 'po-ws-meta' }, ws.sessions + ' 个会话 · ' + fmtRelative(ws.lastActiveAt)),
+                  h('span', { className: 'po-ws-path' }, ws.path),
+                )),
+              ),
+              workspaces.length > 6
+                ? h('button', { className: 'po-btn', style: { marginTop: 6 }, onClick: () => setShowAllWorkspaces(!showAllWorkspaces) }, showAllWorkspaces ? '收起' : '显示全部 ' + workspaces.length + ' 个')
+                : null,
+            )
+          : null,
         suggestions.length
           ? h('div', { className: 'po-sugg' },
               ...suggestions.map((item) => h('button', { key: item, onClick: () => { setMode('local'); setValue(item); setPreview(null); } }, item)),

@@ -27,7 +27,7 @@
 
 插件**不会**按配置目录自动扫描。打开面板时先进入选择页：
 
-1. 选「本地目录」或「远程仓库」；
+1. 选「本地目录」或「远程仓库」；本地模式会先列出**DSH 里正在开发的项目**（读取 DSH 会话缓存里的工作目录，按最近活跃排序），点一下直接校验；
 2. 本地目录可以直接点「浏览文件夹」逐层进入（会标出哪些文件夹含 npm / Cargo / compose），也可以手打绝对路径；远程仓库填 https 地址；
 3. 点「校验」；
 4. 预览里确认项目名、路径、检测到的 npm / Cargo / compose 清单；
@@ -141,6 +141,7 @@ PROJECT_OPS_STACK_CONFIG='{"infra":{"enabled":false},"toolchains":{"rust":false}
 | 工具链 | `packageManager`、`engines.node`、`.nvmrc`、`rust-toolchain.toml` |
 | 项目来源 | 用户在面板里确认的本地目录或克隆下来的远程仓库（`~/.dsh/project-ops/state.json`） |
 | 目录浏览 | 只读列目录（跳过 node_modules/.git 等），不读文件内容 |
+| DSH 工作区 | 只读会话缓存前 8KB 的 `cwd` 字段与修改时间，不读聊天内容 |
 | 热门榜 | github.com/trending 每日快照（失败退回 GitHub 搜索 API），按日期落盘 |
 | 缓存 | 上游查询结果缓存 6 小时；面板上的「重新比对上游」强制刷新 |
 
@@ -199,6 +200,8 @@ PROJECT_OPS_STACK_CONFIG='{"infra":{"enabled":false},"toolchains":{"rust":false}
 **翻译的边界**：翻译是对外发送请求（匿名端点，不含账号信息），会把简介文本发给 Bing/Google；单条受 `maxTextChars` 限制；失败时保留英文原文，不影响榜单展示。
 
 **热门榜的已知限制**：GitHub trending 页面结构变化时解析会失败，此时退回搜索 API（口径是"近 14 天新仓库按 star"，与 trending 的"今日涨星"不同，界面会标明来源）；每天只抓一次，当天中途的榜单变化不会反映；回看只能看到有快照的日期。
+
+**工作区发现的边界**：只认 DSH 会话缓存里记录过的工作目录；不在 DSH 里打开过的项目不会出现；会话缓存被清理后列表会变短。目录里没有可扫清单时仍会如实报错，不会因为"是工作区"就跳过校验。
 
 **已知限制**：正则提取不是完整语法解析，复杂写法（多行数组、条件依赖、build tag）可能漏；私有 registry / 内网包暂不支持；C 生态没有上游版本源；扫描深度默认 3 层，可在 `stack.scan.depth` 调。
 

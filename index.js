@@ -20,6 +20,7 @@ import { getBonfyArchive, getHistory, getTrending, getWeeklyTrending, listBonfyD
 import { browseDirectories, clearState, confirmProject, parseRepoUrl, prepareProject, readState } from './project.js';
 import { stackFromConfig } from './stack-config.js';
 import { translateItems } from './translate.js';
+import { listDshWorkspaces } from './workspaces.js';
 import { loadUserAdapters, probeEcosystem, removeUserAdapter, saveUserAdapter } from './ai-discover.js';
 
 export const inject = ['webServer'];
@@ -30,6 +31,7 @@ const CONFIRM_ROUTE = '/project-ops/project/confirm';
 const BROWSE_ROUTE = '/project-ops/browse';
 const PROBE_ROUTE = '/project-ops/ecosystem/probe';
 const ADAPTERS_ROUTE = '/project-ops/ecosystem/adapters';
+const WORKSPACES_ROUTE = '/project-ops/workspaces';
 const TRENDING_ROUTE = '/project-ops/trending';
 const RECOMMEND_ROUTE = '/project-ops/ai-recommend';
 const OVERVIEW_ROUTE = '/project-ops/ai-overview';
@@ -158,6 +160,27 @@ export function apply(ctx, config) {
           sendJson(res, 200, { project });
         } catch (error) {
           sendJson(res, 400, { error: error instanceof Error ? error.message : String(error) });
+        }
+      },
+    }),
+  );
+
+  ctx.effect(() =>
+    ctx.webServer.register({
+      kind: 'exact',
+      path: WORKSPACES_ROUTE,
+      handler: async (req, res) => {
+        if (req.method !== 'GET') {
+          sendJson(res, 405, { error: 'method-not-allowed' });
+          return;
+        }
+        try {
+          const url = new URL(req.url || '/', 'http://127.0.0.1');
+          const force = url.searchParams.get('force') === '1';
+          const result = await listDshWorkspaces({ force });
+          sendJson(res, 200, { ...result, suggestions: suggestionsOf(config) });
+        } catch (error) {
+          sendJson(res, 500, { error: error instanceof Error ? error.message : String(error) });
         }
       },
     }),
