@@ -16,7 +16,7 @@ import path from 'node:path';
 import process from 'node:process';
 import { createLatestCache, scanRoots } from './scanner.js';
 import { interpretComponent, interpretOverview, llmAvailable, overviewFacts, recommendFacts, recommendTech } from './ai.js';
-import { getHistory, getTrending, readSnapshot } from './trending.js';
+import { getBonfyArchive, getHistory, getTrending, getWeeklyTrending, listBonfyDates, listWeeklyKeys, readSnapshot } from './trending.js';
 import { browseDirectories, clearState, confirmProject, parseRepoUrl, prepareProject, readState } from './project.js';
 import { stackFromConfig } from './stack-config.js';
 import { loadUserAdapters, probeEcosystem, removeUserAdapter, saveUserAdapter } from './ai-discover.js';
@@ -252,6 +252,19 @@ export function apply(ctx, config) {
           const force = url.searchParams.get('force') === '1';
           const days = Number(url.searchParams.get('days') || 7);
           const dateKey = url.searchParams.get('date') || '';
+          const period = url.searchParams.get('period') || 'daily';
+          if (period === 'weekly') {
+            const today = await getWeeklyTrending({ force });
+            const weeks = await listWeeklyKeys(12);
+            sendJson(res, 200, { today, period, history: weeks.map((k) => ({ date: k, count: null })) });
+            return;
+          }
+          if (period === 'archive') {
+            const today = await getBonfyArchive({ date: dateKey, force });
+            const dates = await listBonfyDates(30);
+            sendJson(res, 200, { today, period, history: dates.map((d) => ({ date: d, count: null })) });
+            return;
+          }
           const history = await getHistory(days);
           if (/^\d{4}-\d{2}-\d{2}$/.test(dateKey)) {
             const snapshot = await readSnapshot(dateKey);
@@ -290,9 +303,16 @@ export function apply(ctx, config) {
           return;
         }
         try {
+          const body = await jsonBody(req).catch(() => ({}));
+          const period = body && (body.period === 'weekly' || body.period === 'archive') ? body.period : 'daily';
+          const wantedDate = body && typeof body.date === 'string' ? body.date : '';
           const [report, trending] = await Promise.all([
             scanRoots({ roots: [state.project.path], cache: latestCache, stack: await currentStack() }),
-            getTrending({ force: false }),
+            period === 'weekly'
+              ? getWeeklyTrending({ force: false })
+              : period === 'archive'
+                ? getBonfyArchive({ date: wantedDate })
+                : getTrending({ force: false }),
           ]);
           const facts = recommendFacts({ ...report, project: state.project }, trending);
           const result = await recommendTech(ctx, config, facts);

@@ -34,3 +34,21 @@ test('computeBadges：新上榜与排名变化', () => {
   assert.equal(items[1].rankChange, -1);
   assert.equal(items[2].rankChange, 0);
 });
+
+test('bonfy 归档 markdown 解析：语言区块、仓库、描述', async () => {
+  const { parseBonfyMarkdown } = await import('../trending.js');
+  const md = readFileSync(path.join(here, '..', 'fixtures', 'bonfy-sample.md'), 'utf8');
+  const items = parseBonfyMarkdown(md);
+  assert.equal(items.length, 4);
+  assert.equal(items[0].repo, 'acme/agent-kit');
+  assert.equal(items[0].language, 'python');
+  assert.equal(items[0].description, 'Agent toolkit for coding assistants.');
+  assert.equal(items[0].stars, null, '归档没有 star 数据，应保持 null 而不是 0');
+  assert.equal(items.find((i) => i.repo === 'delta/mono').language, null, 'all 区块不写语言');
+});
+
+test('isoWeekKey 按 ISO 周计算', async () => {
+  const { isoWeekKey } = await import('../trending.js');
+  assert.equal(isoWeekKey(new Date('2026-01-01T10:00:00')), '2026-W01');
+  assert.equal(isoWeekKey(new Date('2026-12-10T10:00:00')), '2026-W50');
+});

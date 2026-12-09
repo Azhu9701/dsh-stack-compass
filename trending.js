@@ -48,6 +48,7 @@ export function parseTrendingHtml(html) {
     const descMatch = article.match(/<p class="col-9[^"]*">\s*([\s\S]*?)\s*<\/p>/);
     const langMatch = article.match(/itemprop="programmingLanguage">([^<]+)</);
     const todayMatch = article.match(/([\d,]+)\s*stars today/);
+    const weekMatch = article.match(/([\d,]+)\s*stars this week/);
     const starsMatch = article.match(/\/stargazers"[\s\S]{0,4000}?<\/svg>\s*([\d,]+)\s*<\/a>/);
     const forksMatch = article.match(/\/forks"[\s\S]{0,4000}?<\/svg>\s*([\d,]+)\s*<\/a>/);
     items.push({
@@ -57,7 +58,8 @@ export function parseTrendingHtml(html) {
       language: langMatch ? langMatch[1].trim() : null,
       stars: starsMatch ? toNumber(starsMatch[1]) : null,
       forks: forksMatch ? toNumber(forksMatch[1]) : null,
-      starsToday: todayMatch ? toNumber(todayMatch[1]) : null,
+      starsToday: todayMatch ? toNumber(todayMatch[1]) : weekMatch ? toNumber(weekMatch[1]) : null,
+      growthUnit: weekMatch && !todayMatch ? 'week' : todayMatch ? 'day' : null,
     });
   }
   return items.map((item, index) => ({ ...item, rank: index + 1 }));
@@ -203,4 +205,197 @@ export async function getHistory(days) {
     if (snapshot) out.push({ date: snapshot.date, source: snapshot.source, count: (snapshot.items || []).length });
   }
   return out;
+}
+// ---------- 周视图（since=weekly）与 bonfy 归档 ----------
+
+export function isoWeekKey(now) {
+  const date = now ? new Date(now) : new Date();
+  const target = new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()));
+  const dayNum = target.getUTCDay() || 7;
+  target.setUTCDate(target.getUTCDate() + 4 - dayNum);
+  const yearStart = new Date(Date.UTC(target.getUTCFullYear(), 0, 1));
+  const week = Math.ceil((((target - yearStart) / DAY_MS) + 1) / 7);
+  return `${target.getUTCFullYear()}-W${String(week).padStart(2, '0')}`;
+}
+
+async function weeklyFile(key) {
+  return path.join(trendingDir(), `weekly-${key}.json`);
+}
+
+export async function listWeeklyKeys(limit = 12) {
+  try {
+    const names = await readdir(trendingDir());
+    return names
+      .filter((name) => /^weekly-\d{4}-W\d{2}\.json$/.test(name))
+      .map((name) => name.replace(/^weekly-/, '').replace(/\.json$/, ''))
+      .sort()
+      .reverse()
+      .slice(0, limit);
+  } catch {
+    return [];
+  }
+}
+
+export async function getWeeklyTrending(options) {
+  const opts = options || {};
+  const key = isoWeekKey();
+  const existing = await readSnapshot(`weekly-${key}.json`);
+  const todayStart = new Date();
+  todayStart.setHours(0, 0, 0, 0);
+
+  if (existing && !opts.force && Date.parse(existing.fetchedAt || 0) >= todayStart.getTime()) {
+    return { ...existing, cached: true };
+  }
+  if (existing && opts.force && Date.now() - Date.parse(existing.fetchedAt || 0) < 10 * 60 * 1000) {
+    return { ...existing, cached: true, note: '10 分钟内已刷新过' };
+  }
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+  let items;
+  let source;
+  try {
+    const res = await fetch('https://github.com/trending?since=weekly', {
+      signal: controller.signal,
+      headers: { 'user-agent': UA, accept: 'text/html' },
+    });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    items = parseTrendingHtml(await res.text());
+    source = 'github.com/trending（本周）';
+    if (!items.length) throw new Error('页面结构解析不出条目');
+  } finally {
+    clearTimeout(timer);
+  }
+
+  const keys = await listWeeklyKeys(6);
+  const previousKey = keys.find((k) => k !== key);
+  const previous = previousKey ? await readSnapshot(`weekly-${previousKey}.json`) : null;
+  const withBadges = computeBadges(items, previous);
+  const snapshot = {
+    date: key,
+    period: 'weekly',
+    fetchedAt: new Date().toISOString(),
+    source,
+    previousDate: previous ? previous.date : null,
+    items: withBadges,
+  };
+  await mkdir(trendingDir(), { recursive: true });
+  await writeFile(path.join(trendingDir(), `weekly-${key}.json`), JSON.stringify(snapshot, null, 2), 'utf8');
+  return { ...snapshot, cached: false };
+}
+
+// bonfy/github-trending：每日 markdown 归档（无 star 数据）
+export function parseBonfyMarkdown(text) {
+  const items = [];
+  let language = null;
+  let rank = 0;
+  for (const rawLine of String(text).split('\n')) {
+    const line = rawLine.trim();
+    const header = line.match(/^####\s+(.+)$/);
+    if (header) {
+      language = header[1].trim();
+      continue;
+    }
+    const entry = line.match(/^\*\s*\[([^\]]+)\]\((https:\/\/github\.com\/[^)]+)\):?(.*)$/);
+    if (!entry) continue;
+    const urlPath = entry[2].replace(/^https:\/\/github\.com\//, '').replace(/\?.*$/, '');
+    const segments = urlPath.split('/');
+    if (segments.length < 2) continue;
+    const repo = segments[0] + '/' + segments[1];
+    rank += 1;
+    items.push({
+      repo,
+      url: 'https://github.com/' + repo,
+      description: stripTags(entry[3]).trim() || null,
+      language: language === 'all' || !language ? null : language,
+      stars: null,
+      forks: null,
+      starsToday: null,
+      rank,
+    });
+  }
+  return items;
+}
+
+async function bonfyFile(dateKey) {
+  return path.join(trendingDir(), `bonfy-${dateKey}.json`);
+}
+
+export async function listBonfyDates(limit = 30) {
+  try {
+    const names = await readdir(trendingDir());
+    return names
+      .filter((name) => /^bonfy-\d{4}-\d{2}-\d{2}\.json$/.test(name))
+      .map((name) => name.replace(/^bonfy-/, '').replace(/\.json$/, ''))
+      .sort()
+      .reverse()
+      .slice(0, limit);
+  } catch {
+    return [];
+  }
+}
+
+async function fetchBonfyText(dateKey) {
+  const url = 'https://raw.githubusercontent.com/bonfy/github-trending/master/' + dateKey + '.md';
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+  try {
+    const res = await fetch(url, {
+      signal: controller.signal,
+      headers: { 'user-agent': UA, accept: 'text/plain' },
+    });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    return await res.text();
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+// date 缺省时从昨天往前找最近有归档的日期（最多回退 10 天）。
+export async function getBonfyArchive(options) {
+  const opts = options || {};
+  const requested = opts.date && /^\d{4}-\d{2}-\d{2}$/.test(opts.date) ? opts.date : todayKey(Date.now() - DAY_MS);
+  if (!opts.force) {
+    const cached = await readFile(await bonfyFile(requested), 'utf8').catch(() => null);
+    if (cached) {
+      try {
+        return { ...JSON.parse(cached), cached: true };
+      } catch {
+        /* 缓存坏了就重新抓 */
+      }
+    }
+  }
+  const dateKey = requested;
+  let text = null;
+  let resolvedDate = null;
+  const tried = [];
+
+  for (let offset = 0; offset < 10; offset += 1) {
+    const candidate = todayKey(Date.parse(dateKey + 'T00:00:00') - offset * DAY_MS);
+    tried.push(candidate);
+    text = await fetchBonfyText(candidate);
+    if (parseBonfyMarkdown(text).length > 0) {
+      resolvedDate = candidate;
+      break;
+    }
+  }
+  if (!resolvedDate) throw new Error('最近 10 天的 bonfy 归档里都没有可用数据（最后尝试：' + tried.join('、') + '）');
+
+  const cachedPath = await bonfyFile(resolvedDate);
+
+  const keys = await listBonfyDates(10);
+  const previousDate = keys.find((k) => k !== resolvedDate) || null;
+  const previous = previousDate ? await readSnapshot(`bonfy-${previousDate}.json`) : null;
+  const items = computeBadges(parseBonfyMarkdown(text), previous);
+  const snapshot = {
+    date: resolvedDate,
+    period: 'archive',
+    fetchedAt: new Date().toISOString(),
+    source: 'bonfy/github-trending 归档（md，无 star 数据）',
+    previousDate: previous ? previous.date : null,
+    items,
+  };
+  await mkdir(trendingDir(), { recursive: true });
+  await writeFile(cachedPath, JSON.stringify(snapshot, null, 2), 'utf8');
+  return { ...snapshot, cached: false };
 }

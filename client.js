@@ -699,14 +699,19 @@ window.__ModuleLoader__.load({
       const run = useCallback(async () => {
         setState({ status: 'loading' });
         try {
-          const res = await fetch(RECOMMEND, { method: 'POST', credentials: 'same-origin' });
+          const res = await fetch(RECOMMEND, {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ period: props.period || 'daily', date: props.date || '' }),
+          });
           const data = await res.json().catch(() => ({}));
           if (!res.ok) throw new Error(data.error || 'HTTP ' + res.status);
           setState({ status: 'done', data });
         } catch (error) {
           setState({ status: 'error', error: error && error.message ? error.message : String(error) });
         }
-      }, []);
+      }, [props.period, props.date]);
 
       useEffect(() => { run(); }, [run]);
       const data = state.status === 'done' ? state.data : null;
@@ -741,28 +746,38 @@ window.__ModuleLoader__.load({
     function TrendingView(props) {
       const [state, setState] = useState({ loading: true, error: '', data: null });
       const [viewing, setViewing] = useState('');
+      const [period, setPeriod] = useState('daily');
+      const [archiveDate, setArchiveDate] = useState('');
       const [recommendOpen, setRecommendOpen] = useState(false);
 
-      const load = useCallback(async (dateKey, force) => {
+      const load = useCallback(async (dateKey, force, nextPeriod) => {
+        const activePeriod = nextPeriod || period;
         setState((prev) => ({ ...prev, loading: true, error: '' }));
         try {
-          const query = [];
+          const query = ['period=' + encodeURIComponent(activePeriod)];
           if (dateKey) query.push('date=' + encodeURIComponent(dateKey));
           if (force) query.push('force=1');
-          const res = await fetch(TRENDING + (query.length ? '?' + query.join('&') : ''), { credentials: 'same-origin', cache: 'no-store' });
+          const res = await fetch(TRENDING + '?' + query.join('&'), { credentials: 'same-origin', cache: 'no-store' });
           const data = await res.json().catch(() => ({}));
           if (!res.ok) throw new Error(data.error || 'HTTP ' + res.status);
           setState({ loading: false, error: '', data });
         } catch (error) {
           setState({ loading: false, error: error && error.message ? error.message : String(error), data: null });
         }
-      }, []);
+      }, [period]);
 
-      useEffect(() => { load('', false); }, [load]);
+      // 只在挂载时按今日加载一次；切周期由 switchPeriod 显式触发，避免依赖 load 时被重置回 daily
+      useEffect(() => { load('', false, 'daily'); }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
       function pickDate(dateKey) {
         setViewing(dateKey);
-        load(dateKey, false);
+        load(dateKey, false, period);
+      }
+
+      function switchPeriod(next) {
+        setPeriod(next);
+        setViewing('');
+        load(next === 'archive' && archiveDate ? archiveDate : '', false, next);
       }
 
       if (state.loading) return h('div', { className: 'po-loading' }, '正在读取热门榜单…');
@@ -785,9 +800,27 @@ window.__ModuleLoader__.load({
             today.cached ? h('span', { className: 'po-tag', style: { marginLeft: 8 } }, '今日快照') : null,
             today.fallbackFrom ? h('span', { className: 'po-tag', style: { marginLeft: 8 } }, '页面抓取失败，已退回 API') : null,
           ),
+          h('div', { className: 'po-nav' },
+            h('button', { className: 'po-chip' + (period === 'daily' ? ' active' : ''), onClick: () => switchPeriod('daily') }, '今日'),
+            h('button', { className: 'po-chip' + (period === 'weekly' ? ' active' : ''), onClick: () => switchPeriod('weekly') }, '本周'),
+            h('button', { className: 'po-chip' + (period === 'archive' ? ' active' : ''), onClick: () => switchPeriod('archive') }, '归档'),
+          ),
+          period === 'archive'
+            ? h('input', {
+                className: 'po-input',
+                style: { width: 130, minWidth: 0 },
+                placeholder: '2026-11-30',
+                value: archiveDate,
+                onChange: (event) => setArchiveDate(event.target.value),
+                onKeyDown: (event) => { if (event.key === 'Enter') load(archiveDate, false, 'archive'); },
+              })
+            : null,
+          period === 'archive'
+            ? h('button', { className: 'po-btn', onClick: () => load(archiveDate, false, 'archive') }, '读取归档')
+            : null,
           h('span', { style: { marginLeft: 'auto' } }),
           h('button', { className: 'po-btn', disabled: !props.hasProject, title: props.hasProject ? '' : '先在技术栈页确认项目', onClick: () => setRecommendOpen(true) }, 'AI 推荐先进技术'),
-          h('button', { className: 'po-btn', onClick: () => { setViewing(''); load('', true); } }, '刷新榜单'),
+          h('button', { className: 'po-btn', onClick: () => { setViewing(''); load('', true, period); } }, '刷新榜单'),
         ),
         h('div', { className: 'po-history' },
           h('span', { className: 'po-sub' }, '回看：'),
@@ -796,7 +829,7 @@ window.__ModuleLoader__.load({
                 key: entry.date,
                 className: 'po-chip' + (today.date === entry.date ? ' active' : ''),
                 onClick: () => pickDate(entry.date),
-              }, entry.date.slice(5), h('span', { className: 'c' }, String(entry.count))))
+              }, entry.date.slice(5), entry.count != null ? h('span', { className: 'c' }, String(entry.count)) : null))
             : h('span', { className: 'po-sub' }, '还没有历史快照，明天起每天一份'),
         ),
         h('div', { className: 'po-trend' },
@@ -813,13 +846,14 @@ window.__ModuleLoader__.load({
             ),
             h('span', { className: 'po-trend-num' }, item.language || '—'),
             h('span', { className: 'po-trend-num' }, h('b', null, nf(item.stars)), ' star'),
-            h('span', { className: 'po-trend-num', style: { color: '#22c55e' } }, item.starsToday ? '+' + nf(item.starsToday) + ' 今日' : '—'),
+            h('span', { className: 'po-trend-num', style: { color: '#22c55e' } },
+              item.starsToday ? '+' + nf(item.starsToday) + (item.growthUnit === 'week' || period === 'weekly' ? ' 本周' : ' 今日') : '—'),
           )),
         ),
         h('div', { className: 'po-note' },
           '每天最多抓取一次（10 分钟内强制刷新会复用）；快照按日期存在 ~/.dsh/project-ops/trending。回看只能看已有快照，不会用今天的数据冒充过去。',
         ),
-        recommendOpen ? h(RecommendModal, { onClose: () => setRecommendOpen(false) }) : null,
+        recommendOpen ? h(RecommendModal, { period, date: period === 'archive' ? archiveDate : '', onClose: () => setRecommendOpen(false) }) : null,
       );
     }
 
