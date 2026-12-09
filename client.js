@@ -1218,7 +1218,7 @@ window.__ModuleLoader__.load({
           ),
         );
         ctx.slots.inject('main', () =>
-          ctx.slots.register({ name: 'main', key: 'project-ops' }, Panel),
+          ctx.slots.register({ name: 'main', key: 'stack-compass' }, Panel),
         );
       },
     };
