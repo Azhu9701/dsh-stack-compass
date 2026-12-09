@@ -1,0 +1,473 @@
+// Client half of dsh-project-ops: 技术栈雷达面板。
+// 紧凑卡片 + 风险排序筛选 + 详情抽屉 + AI 解读（走宿主 LLM，无需自带密钥）。
+// 所有请求走同源接口，不读别的插件 DOM，不依赖宿主之外的东西。
+
+window.__ModuleLoader__.load({
+  id: 'dsh-project-ops',
+  factory(require) {
+    const React = require('react');
+    const h = React.createElement;
+    const { useState, useEffect, useCallback } = React;
+
+    const REPORT = '/project-ops/stack-report';
+    const AI = '/project-ops/ai-interpret';
+    const DENSITY_KEY = 'project-ops-density';
+
+    const RISK = {
+      high: { label: '需优先升级', color: '#ef4444', soft: 'rgba(239,68,68,.14)' },
+      medium: { label: '建议排期', color: '#f59e0b', soft: 'rgba(245,158,11,.14)' },
+      low: { label: '可顺手升', color: '#38bdf8', soft: 'rgba(56,189,248,.14)' },
+      ok: { label: '已是最新', color: '#22c55e', soft: 'rgba(34,197,94,.14)' },
+      types: { label: '类型定义', color: '#a78bfa', soft: 'rgba(167,139,250,.14)' },
+      unknown: { label: '待核验', color: '#94a3b8', soft: 'rgba(148,163,184,.14)' },
+    };
+    const RISK_ORDER = ['high', 'medium', 'low', 'ok', 'types', 'unknown'];
+    const URGENCY = { now: '现在就做', soon: '排进本迭代', later: '可以等', none: '不必处理' };
+
+    const CSS = `
+.po-root { display:flex; flex-direction:column; height:100%; min-height:0; background: var(--dsw-alias-bg-base, #0b1020); color: var(--dsw-alias-label-primary, #e5e7eb); font-size:13px; line-height:1.5; }
+.po-root * { box-sizing:border-box; }
+.po-head { display:flex; align-items:center; gap:14px; padding:12px 20px; border-bottom:1px solid var(--dsw-alias-border-l1, rgba(148,163,184,.16)); background: var(--dsw-alias-bg-layer-1, #111827); flex:0 0 auto; flex-wrap:wrap; }
+.po-brand { display:flex; align-items:center; gap:10px; }
+.po-logo { width:30px; height:30px; border-radius:8px; display:flex; align-items:center; justify-content:center; background: var(--dsw-alias-brand-primary, #3b82f6); color:#fff; }
+.po-title { font-size:14px; font-weight:650; }
+.po-sub { font-size:11px; color: var(--dsw-alias-label-secondary, #94a3b8); }
+.po-head-right { margin-left:auto; display:flex; align-items:center; gap:8px; }
+.po-main { flex:1 1 auto; min-height:0; overflow:auto; padding:16px 20px 28px; }
+.po-wrap { max-width:1240px; margin:0 auto; }
+.po-btn { border:1px solid var(--dsw-alias-border-l2, rgba(148,163,184,.25)); background: var(--dsw-alias-bg-layer-2, rgba(148,163,184,.1)); color: var(--dsw-alias-label-primary, #e5e7eb); padding:5px 11px; border-radius:7px; cursor:pointer; font-size:12px; }
+.po-btn:hover { border-color: var(--dsw-alias-brand-primary, #3b82f6); }
+.po-btn:disabled { opacity:.5; cursor:not-allowed; }
+.po-btn.primary { background:#2563eb; border-color:#2563eb; color:#fff; }
+.po-stats { display:grid; gap:8px; grid-template-columns:repeat(auto-fit,minmax(112px,1fr)); margin-bottom:12px; }
+.po-stat { background: var(--dsw-alias-bg-layer-1, #111827); border:1px solid var(--dsw-alias-border-l1, rgba(148,163,184,.16)); border-radius:10px; padding:9px 11px; }
+.po-stat .k { font-size:11px; color: var(--dsw-alias-label-secondary, #94a3b8); }
+.po-stat .n { font-size:19px; font-weight:700; margin-top:2px; font-variant-numeric: tabular-nums; }
+.po-stat .t { font-size:10px; color: var(--dsw-alias-label-secondary, #94a3b8); }
+.po-toolbar { display:flex; gap:7px; flex-wrap:wrap; align-items:center; margin:10px 0 8px; }
+.po-input, .po-select { background: var(--dsw-alias-bg-layer-2, rgba(148,163,184,.08)); border:1px solid var(--dsw-alias-border-l1, rgba(148,163,184,.22)); color: inherit; border-radius:7px; padding:5px 9px; font-size:12px; }
+.po-input { min-width:180px; }
+.po-check { display:inline-flex; align-items:center; gap:6px; font-size:11px; color: var(--dsw-alias-label-secondary, #94a3b8); cursor:pointer; }
+.po-chips { display:flex; gap:6px; flex-wrap:wrap; margin-bottom:12px; }
+.po-chip { border:1px solid var(--dsw-alias-border-l1, rgba(148,163,184,.22)); background:transparent; color: var(--dsw-alias-label-secondary, #94a3b8); padding:4px 10px; border-radius:999px; cursor:pointer; font-size:11.5px; display:inline-flex; align-items:center; gap:5px; }
+.po-chip.active { color: var(--dsw-alias-label-primary, #e5e7eb); background: var(--dsw-alias-bg-layer-2, rgba(148,163,184,.1)); border-color: var(--dsw-alias-brand-primary, #3b82f6); }
+.po-chip .c { font-variant-numeric: tabular-nums; opacity:.8; }
+.po-chip .sw { width:6px; height:6px; border-radius:50%; }
+.po-grid { display:grid; gap:8px; }
+.po-grid.compact { grid-template-columns:repeat(auto-fill,minmax(198px,1fr)); }
+.po-grid.comfy { grid-template-columns:repeat(auto-fill,minmax(268px,1fr)); gap:11px; }
+.po-card { text-align:left; background: var(--dsw-alias-bg-layer-1, #111827); border:1px solid var(--dsw-alias-border-l1, rgba(148,163,184,.16)); border-left:3px solid var(--dsw-alias-border-l1, rgba(148,163,184,.3)); border-radius:9px; cursor:pointer; color:inherit; font:inherit; display:flex; flex-direction:column; gap:5px; }
+.po-grid.compact .po-card { padding:8px 10px 7px; }
+.po-grid.comfy .po-card { padding:12px 13px 11px; gap:8px; border-left-width:4px; }
+.po-card:hover { box-shadow:0 6px 16px rgba(2,6,23,.2); transform:translateY(-1px); transition: transform .12s ease, box-shadow .12s ease; }
+.po-card:focus-visible { outline:2px solid var(--dsw-alias-brand-primary, #3b82f6); outline-offset:2px; }
+.po-name { font-weight:650; word-break:break-all; }
+.po-grid.compact .po-name { font-size:11.5px; line-height:1.3; }
+.po-grid.comfy .po-name { font-size:13px; }
+.po-svc { font-size:10px; color: var(--dsw-alias-label-secondary, #94a3b8); }
+.po-vers { display:flex; align-items:center; gap:5px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size:11px; flex-wrap:wrap; }
+.po-vers .now { color: var(--dsw-alias-label-secondary, #94a3b8); }
+.po-vers .new { font-weight:650; }
+.po-bar { height:4px; border-radius:999px; background: rgba(148,163,184,.16); overflow:hidden; }
+.po-grid.comfy .po-bar { height:6px; }
+.po-bar i { display:block; height:100%; border-radius:999px; }
+.po-meta { display:flex; align-items:center; gap:6px; font-size:10px; color: var(--dsw-alias-label-secondary, #94a3b8); }
+.po-pill { padding:0 6px; border-radius:999px; font-size:10px; font-weight:600; border:1px solid transparent; white-space:nowrap; }
+.po-score { margin-left:auto; font-variant-numeric: tabular-nums; font-weight:650; }
+.po-empty { padding:36px 12px; text-align:center; color: var(--dsw-alias-label-secondary, #94a3b8); }
+.po-alert { padding:9px 12px; border-radius:8px; margin-bottom:10px; font-size:12px; background: rgba(245,158,11,.12); border:1px solid rgba(245,158,11,.35); color: var(--dsw-alias-state-warn-primary, #f59e0b); }
+.po-mask { position:fixed; inset:0; background: rgba(2,6,23,.55); display:flex; align-items:center; justify-content:center; padding:20px; z-index:90; }
+.po-sheet { width:min(620px,100%); max-height:88vh; overflow:auto; background: var(--dsw-alias-bg-layer-1, #111827); border:1px solid var(--dsw-alias-border-l2, rgba(148,163,184,.25)); border-radius:13px; padding:16px 18px; box-shadow:0 26px 64px rgba(0,0,0,.4); }
+.po-sheet h3 { margin:0; font-size:15px; word-break:break-all; }
+.po-sheet .head { display:flex; gap:10px; align-items:flex-start; }
+.po-sheet .head .close { margin-left:auto; }
+.po-sheet .meta { display:flex; gap:6px; flex-wrap:wrap; margin:7px 0 10px; }
+.po-tag { padding:0 7px; border-radius:6px; font-size:11px; background: var(--dsw-alias-bg-layer-2, rgba(148,163,184,.1)); color: var(--dsw-alias-label-secondary, #94a3b8); }
+.po-verline { display:flex; gap:8px; flex-wrap:wrap; align-items:baseline; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size:13px; margin-bottom:7px; }
+.po-verline .lbl { font-family: inherit; font-size:11px; color: var(--dsw-alias-label-secondary, #94a3b8); margin-right:4px; }
+.po-sec { margin-top:13px; }
+.po-sec h4 { margin:0 0 5px; font-size:11.5px; color: var(--dsw-alias-label-secondary, #94a3b8); font-weight:600; letter-spacing:.3px; display:flex; align-items:center; gap:6px; }
+.po-sec ol, .po-sec ul { margin:0; padding-left:17px; font-size:12px; line-height:1.65; }
+.po-sec li { margin-bottom:2px; }
+.po-kv { display:flex; justify-content:space-between; gap:10px; font-size:11.5px; padding:4px 0; border-bottom:1px dashed var(--dsw-alias-border-l1, rgba(148,163,184,.14)); }
+.po-kv:last-child { border-bottom:0; }
+.po-kv .k { color: var(--dsw-alias-label-secondary, #94a3b8); white-space:nowrap; }
+.po-kv .v { text-align:right; word-break:break-all; }
+.po-ai { margin-top:13px; border:1px solid var(--dsw-alias-border-l1, rgba(148,163,184,.22)); border-radius:10px; padding:11px 12px; background: var(--dsw-alias-bg-layer-2, rgba(148,163,184,.05)); }
+.po-ai .top { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+.po-ai .badge { font-size:10px; padding:1px 7px; border-radius:999px; background: rgba(167,139,250,.15); color:#a78bfa; border:1px solid rgba(167,139,250,.4); }
+.po-ai .grow { margin-left:auto; }
+.po-note { margin-top:10px; font-size:10.5px; line-height:1.6; color: var(--dsw-alias-label-secondary, #94a3b8); }
+.po-loading { padding:28px 12px; text-align:center; color: var(--dsw-alias-label-secondary, #94a3b8); }
+`;
+
+    function nf(value) {
+      const n = Number(value);
+      return Number.isFinite(n) ? n.toLocaleString('zh-CN') : '—';
+    }
+
+    function fmtTime(iso) {
+      if (!iso) return '—';
+      const date = new Date(iso);
+      if (Number.isNaN(date.getTime())) return iso;
+      const pad = (n) => String(n).padStart(2, '0');
+      return `${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+    }
+
+    function behindWeight(component) {
+      const gap = component.gap || {};
+      return (gap.majorBehind || 0) * 100 + (gap.minorBehind || 0) * 10 + (gap.patchBehind || 0);
+    }
+
+    function RiskPill(props) {
+      const meta = RISK[props.risk] || RISK.unknown;
+      return h('span', {
+        className: 'po-pill',
+        style: { color: meta.color, background: meta.soft, borderColor: meta.color + '55' },
+      }, props.children || meta.label);
+    }
+
+    function Card(props) {
+      const c = props.component;
+      const meta = RISK[c.risk] || RISK.unknown;
+      const width = c.score > 0 ? Math.max(6, Math.min(100, c.score)) : 0;
+      const open = () => props.onOpen(c);
+      return h('article', {
+        className: 'po-card',
+        style: { borderLeftColor: meta.color },
+        role: 'button',
+        tabIndex: 0,
+        'aria-label': c.name + '，' + meta.label,
+        onClick: open,
+        onKeyDown: (event) => {
+          if (event.key === 'Enter' || event.key === ' ') {
+            event.preventDefault();
+            open();
+          }
+        },
+      },
+      h('div', { className: 'po-name' }, c.name),
+      h('div', { className: 'po-svc' }, c.service + (c.depType === 'dev' ? ' · 开发' : '')),
+      h('div', { className: 'po-vers' },
+        h('span', { className: 'now' }, c.installed || '未解析'),
+        h('span', { style: { opacity: .55 } }, '→'),
+        h('span', { className: 'new' }, c.latest || '未知'),
+      ),
+      h('div', { className: 'po-bar' }, h('i', { style: { width: width + '%', background: meta.color } })),
+      h('div', { className: 'po-meta' },
+        h(RiskPill, { risk: c.risk }),
+        h('span', null, c.gap && c.gap.label ? c.gap.label : '—'),
+        h('span', { className: 'po-score', style: { color: meta.color } }, c.score),
+      ));
+    }
+
+    function AiBlock(props) {
+      const component = props.component;
+      const [state, setState] = useState({ status: 'idle' });
+
+      async function run() {
+        setState({ status: 'loading' });
+        try {
+          const res = await fetch(AI, {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ component }),
+          });
+          let data;
+          try {
+            data = await res.json();
+          } catch {
+            throw new Error('接口返回了非 JSON（HTTP ' + res.status + '）');
+          }
+          if (!res.ok) throw new Error(data.error || 'HTTP ' + res.status);
+          setState({ status: 'done', data });
+        } catch (error) {
+          setState({ status: 'error', error: error && error.message ? error.message : String(error) });
+        }
+      }
+
+      if (!props.available) {
+        return h('div', { className: 'po-ai' },
+          h('div', { className: 'top' }, h('b', { style: { fontSize: 12 } }, 'AI 解读'), h('span', { className: 'badge' }, '不可用')),
+          h('div', { className: 'po-note' }, '当前没有可用的模型。在 DSH 设置里配置一个 LLM 提供方后，这里会显示「升级的好处与风险」。'),
+        );
+      }
+
+      const data = state.status === 'done' ? state.data : null;
+
+      return h('div', { className: 'po-ai' },
+        h('div', { className: 'top' },
+          h('b', { style: { fontSize: 12 } }, 'AI 解读'),
+          h('span', { className: 'badge' }, '模型观点'),
+          data ? h('span', { className: 'po-tag' }, (data.model ? data.model.provider + '/' + data.model.model : '') + (data.cached ? ' · 缓存' : '')) : null,
+          h('span', { className: 'grow' }),
+          h('button', {
+            className: 'po-btn' + (data ? '' : ' primary'),
+            disabled: state.status === 'loading',
+            onClick: run,
+          }, state.status === 'loading' ? '模型分析中…' : data ? '重新解读' : 'AI 解读好处与风险'),
+        ),
+        state.status === 'error' ? h('div', { className: 'po-alert', style: { marginTop: 9, marginBottom: 0 } }, state.error) : null,
+        data ? h('div', null,
+          h('div', { className: 'po-sec' },
+            h('h4', null, '升级的好处'),
+            data.benefits && data.benefits.length
+              ? h('ul', null, ...data.benefits.map((line, i) => h('li', { key: 'b' + i }, line)))
+              : h('div', { className: 'po-note' }, '模型没有给出好处。'),
+          ),
+          h('div', { className: 'po-sec' },
+            h('h4', null, '升级的风险'),
+            data.risks && data.risks.length
+              ? h('ul', null, ...data.risks.map((line, i) => h('li', { key: 'r' + i }, line)))
+              : h('div', { className: 'po-note' }, '模型没有给出风险。'),
+          ),
+          data.action ? h('div', { className: 'po-sec' },
+            h('h4', null, '行动建议'),
+            h('div', { style: { fontSize: 12 } }, data.action),
+            h('div', { className: 'po-note' }, '紧急度：' + (URGENCY[data.urgency] || '可以等') + ' · 生成于 ' + fmtTime(data.generatedAt)),
+          ) : null,
+        ) : null,
+        state.status === 'loading' ? h('div', { className: 'po-note' }, '正在让模型结合版本差距、依赖类型和引用情况分析，通常 10–30 秒。') : null,
+        h('div', { className: 'po-note' }, 'AI 解读是基于组件事实的模型观点，可能不准确，也不等同官方发布说明；升级决定仍以发布说明、测试结果和你的判断为准。'),
+      );
+    }
+
+    function Detail(props) {
+      const c = props.component;
+      const meta = RISK[c.risk] || RISK.unknown;
+      const width = c.score > 0 ? Math.max(6, Math.min(100, c.score)) : 0;
+      return h('div', { className: 'po-mask', onClick: props.onClose },
+        h('div', { className: 'po-sheet', role: 'dialog', 'aria-modal': 'true', onClick: (event) => event.stopPropagation() },
+          h('div', { className: 'head' },
+            h('div', null,
+              h('h3', null, c.name),
+              h('div', { className: 'po-svc' }, c.service + ' · ' + (c.depType === 'dev' ? '开发依赖（不影响运行时）' : '生产依赖（进入运行时）'))),
+            h('button', { className: 'po-btn close', onClick: props.onClose }, '关闭'),
+          ),
+          h('div', { className: 'meta' },
+            h(RiskPill, { risk: c.risk }),
+            h('span', { className: 'po-tag' }, c.ecosystem),
+            h('span', { className: 'po-tag' }, c.gap && c.gap.label ? c.gap.label : '—'),
+            h('span', { className: 'po-tag' }, '风险分 ' + c.score + '/100'),
+          ),
+          h('div', { className: 'po-verline' },
+            h('span', null, h('span', { className: 'lbl' }, '当前'), c.installed || '未解析'),
+            h('span', { style: { opacity: .6 } }, '→'),
+            h('span', null, h('span', { className: 'lbl' }, '最新'), c.latest || '未知'),
+          ),
+          h('div', { className: 'po-bar' }, h('i', { style: { width: width + '%', background: meta.color } })),
+          h('div', { className: 'po-sec' },
+            h('h4', null, '升级建议'),
+            h('ol', null, ...(c.advice && c.advice.length ? c.advice : ['暂无建议']).map((line, i) => h('li', { key: 'a' + i }, line))),
+          ),
+          h('div', { className: 'po-sec' },
+            h('h4', null, '影响范围'),
+            h('ul', null, ...(c.impact && c.impact.length ? c.impact : ['暂无影响范围数据']).map((line, i) => h('li', { key: 'i' + i }, line))),
+          ),
+          h('div', { className: 'po-sec' },
+            h('h4', null, '数据来源'),
+            h('div', null,
+              h('div', { className: 'po-kv' }, h('span', { className: 'k' }, '声明清单'), h('span', { className: 'v' }, (c.manifest || '—') + (c.range ? '（' + c.range + '）' : ''))),
+              h('div', { className: 'po-kv' }, h('span', { className: 'k' }, '版本来源'), h('span', { className: 'v' }, c.lockfile || '清单声明')),
+              h('div', { className: 'po-kv' }, h('span', { className: 'k' }, '上游最新版'), h('span', { className: 'v' }, (c.latestSource || '—') + (c.latestError ? '（失败：' + c.latestError + '）' : ''))),
+            ),
+          ),
+          h(AiBlock, { component: c, available: !!props.aiAvailable }),
+          h('div', { className: 'po-note' }, '风险分规则：补丁 15–33、小版本 45–75、大版本 80–100；开发依赖按 0.8 折算。分数只表示版本差距幅度，不代表实际故障概率。'),
+        ));
+    }
+
+    function Panel() {
+      const [state, setState] = useState({ loading: true, error: '', data: null });
+      const [refreshing, setRefreshing] = useState(false);
+      const [risk, setRisk] = useState('all');
+      const [sort, setSort] = useState('risk');
+      const [service, setService] = useState('all');
+      const [query, setQuery] = useState('');
+      const [hideQuiet, setHideQuiet] = useState(true);
+      const [detail, setDetail] = useState(null);
+      const [density, setDensity] = useState(() => {
+        try {
+          return window.localStorage.getItem(DENSITY_KEY) === 'comfy' ? 'comfy' : 'compact';
+        } catch {
+          return 'compact';
+        }
+      });
+
+      const load = useCallback(async (force) => {
+        try {
+          const res = await fetch(REPORT + (force ? '?refresh=1' : ''), { credentials: 'same-origin', cache: 'no-store' });
+          let data;
+          try {
+            data = await res.json();
+          } catch {
+            setState({ loading: false, error: '接口返回了非 JSON（HTTP ' + res.status + '）', data: null });
+            return;
+          }
+          if (!res.ok || data.error) {
+            setState({ loading: false, error: data.error || 'HTTP ' + res.status, data: null });
+            return;
+          }
+          setState({ loading: false, error: '', data });
+        } catch (error) {
+          setState({ loading: false, error: '无法连接插件接口：' + (error && error.message ? error.message : String(error)), data: null });
+        }
+      }, []);
+
+      useEffect(() => { load(false); }, [load]);
+
+      useEffect(() => {
+        if (!detail) return undefined;
+        const onKey = (event) => { if (event.key === 'Escape') setDetail(null); };
+        window.addEventListener('keydown', onKey);
+        return () => window.removeEventListener('keydown', onKey);
+      }, [detail]);
+
+      function switchDensity(next) {
+        setDensity(next);
+        try { window.localStorage.setItem(DENSITY_KEY, next); } catch { /* ignore */ }
+      }
+
+      async function refresh() {
+        setRefreshing(true);
+        await load(true);
+        setRefreshing(false);
+      }
+
+      const data = state.data || {};
+      const components = Array.isArray(data.components) ? data.components : [];
+      const summary = data.summary || {};
+      const services = Array.from(new Set(components.map((c) => c.service))).sort();
+
+      const counts = { all: components.length };
+      for (const key of RISK_ORDER) counts[key] = 0;
+      for (const c of components) counts[c.risk] = (counts[c.risk] || 0) + 1;
+
+      const needle = query.trim().toLowerCase();
+      let rows = components.filter((c) => {
+        if (risk !== 'all' && c.risk !== risk) return false;
+        if (hideQuiet && (c.risk === 'ok' || c.risk === 'types')) return false;
+        if (service !== 'all' && c.service !== service) return false;
+        if (needle && !(c.name.toLowerCase().includes(needle) || String(c.service).toLowerCase().includes(needle))) return false;
+        return true;
+      });
+      const sorters = {
+        risk: (a, b) => (RISK_ORDER.indexOf(a.risk) - RISK_ORDER.indexOf(b.risk)) || (b.score - a.score) || a.name.localeCompare(b.name),
+        behind: (a, b) => behindWeight(b) - behindWeight(a) || b.score - a.score,
+        lowfirst: (a, b) => a.score - b.score || a.name.localeCompare(b.name),
+        name: (a, b) => a.name.localeCompare(b.name),
+        service: (a, b) => String(a.service).localeCompare(String(b.service)) || b.score - a.score,
+      };
+      rows = rows.slice().sort(sorters[sort] || sorters.risk);
+
+      const actionable = (summary.high || 0) + (summary.medium || 0) + (summary.low || 0);
+      const roots = Array.isArray(data.roots) ? data.roots : [];
+
+      return h('div', { className: 'po-root' },
+        h('style', null, CSS),
+        h('header', { className: 'po-head' },
+          h('div', { className: 'po-brand' },
+            h('span', { className: 'po-logo' }, h(Icon, { size: 17 })),
+            h('div', null,
+              h('div', { className: 'po-title' }, '技术栈雷达'),
+              h('div', { className: 'po-sub' }, roots.length ? roots.join('、') : '未配置扫描目录')),
+          ),
+          h('div', { className: 'po-head-right' },
+            h('span', { className: 'po-sub' }, '检查于 ' + fmtTime(data.checkedAt)),
+            h('button', {
+              className: 'po-btn',
+              title: density === 'compact' ? '切换到舒适卡片' : '切换到紧凑卡片',
+              onClick: () => switchDensity(density === 'compact' ? 'comfy' : 'compact'),
+            }, density === 'compact' ? '舒适视图' : '紧凑视图'),
+            h('button', { className: 'po-btn', disabled: refreshing || state.loading, onClick: refresh }, refreshing ? '重新比对中…' : '重新比对上游'),
+          ),
+        ),
+        h('main', { className: 'po-main' },
+          h('div', { className: 'po-wrap' },
+            state.loading ? h('div', { className: 'po-loading' }, '正在读取仓库版本并比对上游最新版…（首次约 10 秒，之后走 6 小时缓存）') : null,
+            state.error ? h('div', null,
+              h('div', { className: 'po-alert' }, state.error),
+              h('button', { className: 'po-btn', onClick: () => load(false) }, '重试'),
+            ) : null,
+            !state.loading && !state.error ? h('div', null,
+              h('div', { className: 'po-stats' },
+                h('div', { className: 'po-stat' }, h('div', { className: 'k' }, '需要处理'), h('div', { className: 'n' }, nf(actionable)), h('div', { className: 't' }, '共 ' + nf(summary.total) + ' 个组件')),
+                h('div', { className: 'po-stat' }, h('div', { className: 'k', style: { color: RISK.high.color } }, '需优先升级'), h('div', { className: 'n', style: { color: RISK.high.color } }, nf(summary.high || 0)), h('div', { className: 't' }, '跨大版本或已 EOL')),
+                h('div', { className: 'po-stat' }, h('div', { className: 'k', style: { color: RISK.medium.color } }, '建议排期'), h('div', { className: 'n', style: { color: RISK.medium.color } }, nf(summary.medium || 0)), h('div', { className: 't' }, '多个小版本落后')),
+                h('div', { className: 'po-stat' }, h('div', { className: 'k', style: { color: RISK.ok.color } }, '已是最新'), h('div', { className: 'n', style: { color: RISK.ok.color } }, nf(summary.ok || 0)), h('div', { className: 't' }, '含 ' + nf(summary.types || 0) + ' 个类型定义')),
+                h('div', { className: 'po-stat' }, h('div', { className: 'k' }, '平均风险分'), h('div', { className: 'n' }, nf(summary.averageScore || 0)), h('div', { className: 't' }, '越低越健康')),
+              ),
+              data.errors && data.errors.length ? h('div', { className: 'po-alert' }, '读取告警：' + data.errors.join('；')) : null,
+              h('div', { className: 'po-toolbar' },
+                h('input', { className: 'po-input', placeholder: '搜索组件或服务…', value: query, onChange: (event) => setQuery(event.target.value) }),
+                h('select', { className: 'po-select', value: sort, onChange: (event) => setSort(event.target.value) },
+                  h('option', { value: 'risk' }, '排序：风险优先'),
+                  h('option', { value: 'behind' }, '排序：落后幅度'),
+                  h('option', { value: 'lowfirst' }, '排序：风险从低到高'),
+                  h('option', { value: 'name' }, '排序：名称'),
+                  h('option', { value: 'service' }, '排序：服务'),
+                ),
+                h('select', { className: 'po-select', value: service, onChange: (event) => setService(event.target.value) },
+                  h('option', { value: 'all' }, '全部服务'),
+                  ...services.map((name) => h('option', { key: name, value: name }, name)),
+                ),
+                h('label', { className: 'po-check' },
+                  h('input', { type: 'checkbox', checked: hideQuiet, onChange: (event) => setHideQuiet(event.target.checked) }),
+                  '隐藏已最新/类型定义',
+                ),
+                h('span', { style: { marginLeft: 'auto' } }),
+                h('span', { className: 'po-sub' }, '显示 ' + nf(rows.length) + ' / ' + nf(components.length)),
+              ),
+              h('div', { className: 'po-chips' },
+                h('button', { className: 'po-chip' + (risk === 'all' ? ' active' : ''), onClick: () => setRisk('all') }, '全部 ', h('span', { className: 'c' }, nf(counts.all))),
+                ...RISK_ORDER.map((key) => h('button', {
+                  key,
+                  className: 'po-chip' + (risk === key ? ' active' : ''),
+                  onClick: () => setRisk(key),
+                },
+                h('span', { className: 'sw', style: { background: RISK[key].color } }),
+                RISK[key].label,
+                h('span', { className: 'c' }, nf(counts[key] || 0)))),
+              ),
+              rows.length
+                ? h('div', { className: 'po-grid ' + density }, ...rows.map((c) => h(Card, { key: c.id, component: c, onOpen: setDetail })))
+                : h('div', { className: 'po-empty' }, '当前筛选下没有组件。'),
+              h('div', { className: 'po-note' },
+                h('div', null, '版本取自锁文件/清单里的已解析版本（bun.lock、package-lock.json、Cargo.lock 或 node_modules），最新版来自 npm registry、crates.io 与 endoflife.date。'),
+                h('div', null, '查询失败会标「待核验」并保留原因，不用旧值或猜测值填充；生产实际运行版本以部署读回为准。'),
+              ),
+            ) : null,
+          ),
+        ),
+        detail ? h(Detail, { component: detail, aiAvailable: data.aiAvailable, onClose: () => setDetail(null) }) : null,
+      );
+    }
+
+    function Icon(props) {
+      const size = (props && props.size) || 20;
+      return h('svg', { width: size, height: size, viewBox: '0 0 24 24', fill: 'none', 'aria-hidden': 'true' },
+        h('circle', { cx: 12, cy: 12, r: 8.4, stroke: 'currentColor', strokeWidth: 1.5, opacity: .9 }),
+        h('circle', { cx: 12, cy: 12, r: 4.4, stroke: 'currentColor', strokeWidth: 1.3, opacity: .55 }),
+        h('circle', { cx: 12, cy: 12, r: 1.5, fill: 'currentColor' }),
+        h('path', { d: 'M12 12l5.4-6.4', stroke: 'currentColor', strokeWidth: 1.5, strokeLinecap: 'round' }),
+        h('circle', { cx: 18.6, cy: 4.2, r: 1.9, fill: 'currentColor' }),
+      );
+    }
+
+    return {
+      inject: ['slots'],
+      apply(ctx) {
+        ctx.slots.inject('sidebar.panellist', () =>
+          ctx.slots.register(
+            { name: 'sidebar.panellist', id: 'project-ops', order: 41, label: '项目运维' },
+            Icon,
+          ),
+        );
+        ctx.slots.inject('main', () =>
+          ctx.slots.register({ name: 'main', key: 'project-ops' }, Panel),
+        );
+      },
+    };
+  },
+});

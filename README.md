@@ -1,0 +1,116 @@
+# dsh-project-ops · 技术栈雷达
+
+给 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)（DSH）用的项目运维插件：把仓库里的依赖、运行时和基础设施镜像版本摊开，对比上游最新版，按风险排好序，并让模型解读「升上去有什么好处、会踩什么坑」。
+
+不开新的构建流程、不联网写任何东西、不需要额外密钥：版本读你仓库的锁文件，最新版查公开接口，AI 走 DSH 已经配置好的模型。
+
+## 它能做什么
+
+- **一眼看出哪些组件该升级**：卡片用颜色 + 进度条表示差距等级，分数就是缺口大小。
+- **按风险排序和筛选**：风险、落后幅度、名称、服务四种排序；风险 chips、服务下拉、搜索、隐藏已最新。
+- **点卡片看建议与影响范围**：差距是怎么算出来的、会影响到哪个服务、同一个锁文件里还有多少包依赖它。
+- **AI 解读好处与风险**：用 DSH 当前模型分析这个组件升级的收益、风险与行动建议；没有可用模型时明确提示，不静默降级。
+- **两种卡片密度**：默认紧凑视图，适合一屏扫很多组件；也可以切成舒适视图。
+
+## 安装
+
+1. 确认 DSH 版本支持第三方插件（本插件不需要编译，纯 ESM JS）。
+2. 在 DSH 里打开 **插件 → 添加插件 → 选择本地目录**，指向本仓库根目录；或让 Agent 执行：
+
+   ```text
+   plugin_manager(action: "install_bundle", target: "/absolute/path/to/dsh-project-ops")
+   ```
+
+3. 侧栏出现 **项目运维**，点进去就是技术栈雷达。
+
+## 配置
+
+插件读取宿主行配置里的 `config`：
+
+```yaml
+# 自己的 profile patch 层，覆盖同一 id
+- id: project-ops
+  config:
+    roots:
+      - /Users/you/code/your-repo
+```
+
+- `roots`：要扫描的仓库根目录列表；留空时扫描进程工作目录。环境变量 `PROJECT_OPS_ROOTS` 优先于配置，多个路径用系统分隔符（macOS/Linux 是 `:`）。
+- `ai`（可选）：固定 AI 解读使用的模型，例如 `{ provider: "deepseek", model: "deepseek-chat" }`；不填就用 DSH 当前默认模型，或第一个可用模型。
+
+多个仓库：
+```yaml
+- id: project-ops
+  config:
+    roots: ['/Users/you/code/frontend', '/Users/you/code/api']
+```
+
+## 数据口径
+
+| 项目 | 取值 |
+| --- | --- |
+| 当前版本 | 锁文件/清单里的**已解析版本**：`bun.lock`、`package-lock.json`、`Cargo.lock`；没有锁文件时回退到 `node_modules/<pkg>/package.json` |
+| 最新版本 | npm registry、crates.io、endoflife.date、GitHub Releases |
+| 基础设施 | `docker-compose*.yml` 的镜像 tag（如 `postgres:19.0-alpine`），EOL 来自 endoflife.date |
+| 工具链 | `packageManager`、`engines.node`、`.nvmrc`、`rust-toolchain.toml` |
+| 缓存 | 上游查询结果缓存 6 小时；面板上的「重新比对上游」强制刷新 |
+
+原则：拿不到就标「待核验」并带上失败原因，不用旧值、默认值或猜测值填充。
+
+### 风险分怎么算
+
+分数只表示版本差距幅度，不代表故障概率：
+
+| 差距 | 分数 | 说明 |
+| --- | --- | --- |
+| 已最新 | 0 | — |
+| 补丁落后 | 15–33 | 一般是修复与安全补丁 |
+| 小版本落后 | 45–75 | 通常向后兼容，先读 CHANGELOG |
+| 大版本落后 | 80–100 | 按破坏性升级处理 |
+| 0.x 跨版本 | 70–90 | 0.x 每个小版本都可能破坏 |
+| 已 EOL | ≥90 | 分支已停止支持，优先升级 |
+
+开发依赖按 0.8 折算；`@types/*` 跟随对应运行时大版本，不计入落后。
+
+## 支持的生态与已知限制
+
+- **npm**：`bun.lock`、`package-lock.json` 直接解析；pnpm/yarn 项目回退读 `node_modules` 的实际安装版本（不解析 pnpm-lock/yarn.lock 的完整依赖图）。
+- **Rust**：`Cargo.toml` + `Cargo.lock`，支持 `[dependencies]`、`[dev-dependencies]`、`[build-dependencies]`；不展开 workspace 继承与 target 条件依赖。
+- **镜像**：compose 文件里的 `image:`，识别 postgres、redis、caddy、nginx、minio、rabbitmq 的上游版本；其他镜像标「未接入查询」。
+- **扫描深度**：每个 root 向下 3 层，跳过 `node_modules`、`dist`、`target` 等目录。
+- **私有 registry / 内网包**：暂不支持自定义 registry，查询失败会标待核验。
+
+## AI 解读
+
+- 走 DSH 的 LLM 服务（`ctx.get('llm')`），不需要在插件里配置 API Key。
+- 模型只拿到组件事实（版本、差距、依赖类型、引用数、服务），拿不到发布说明，所以输出是**观点**，界面里也这么标注。
+- 输出强制 JSON（好处 / 风险 / 行动建议 / 紧急度），解析失败直接报错，不做文本兜底。
+- 同一组件同一版本组合的解读会缓存，「重新解读」可强制重来。
+
+## 不开 DSH 也能用扫描器
+
+`scanner.js` 是纯 Node 模块，可以在 CI 或脚本里复用：
+
+```bash
+node examples/scan-cli.mjs /path/to/repo          # 在线比对
+node examples/scan-cli.mjs /path/to/repo --offline # 只读本地版本，不访问网络
+```
+
+## 开发
+
+```bash
+node --test test/        # 单元测试（含离线扫描夹具）
+node --check scanner.js   # 语法检查；client.js / index.js / ai.js 同理
+```
+
+## 贡献
+
+见 [CONTRIBUTING.md](./CONTRIBUTING.md)。欢迎补充新的生态适配器、镜像上游源和测试夹具。
+
+## License
+
+[MIT](./LICENSE)
+
+---
+
+**English** — A DeepSeek Harness plugin that scans a repository's lockfiles and manifests, compares installed versions against upstream latest (npm, crates.io, endoflife.date), ranks version gaps by risk with compact cards, and explains upgrade benefits and risks with the model already configured in DSH. Install by adding the local directory in Plugins, configure `roots`, run `node --test test/` for development. MIT licensed.

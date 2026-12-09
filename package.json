@@ -1,0 +1,54 @@
+{
+  "name": "dsh-project-ops",
+  "version": "0.1.0",
+  "description": "DSH 项目运维插件：技术栈版本雷达，读懂依赖与运行时的版本差距，并按风险排序；AI 解读升级的好处与风险",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "keywords": [
+    "dsh",
+    "deepseek-harness",
+    "plugin",
+    "project-ops",
+    "dependency",
+    "upgrade",
+    "tech-stack"
+  ],
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./scanner": "./scanner.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "scanner.js",
+    "ai.js",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "icon.svg",
+    "README.md",
+    "CONTRIBUTING.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "test": "node --test test/",
+    "check": "node --check index.js && node --check scanner.js && node --check ai.js && node --check client.js"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-conversation"
+      ]
+    }
+  }
+}

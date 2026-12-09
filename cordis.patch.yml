@@ -1,0 +1,10 @@
+# dsh-project-ops 的插件行。roots 默认留空：留空时扫描进程工作目录。
+# 需要固定扫描目标时，在自己的 profile patch 层覆盖同一 id 的 config：
+#   - id: project-ops
+#     config:
+#       roots: ['/path/to/repo']
+- insert:
+    - id: project-ops
+      name: dsh-project-ops
+      config:
+        roots: []

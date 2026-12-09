@@ -1,0 +1,68 @@
+# 贡献指南
+
+感谢你愿意改进 `dsh-project-ops`。这个插件的目标很窄：**把版本差距讲清楚，不制造噪音**。请围绕这一点提改动。
+
+## 开发环境
+
+- Node.js ≥ 20，无需构建工具；插件是纯 ESM。
+- 安装到本地 DSH 后，改 `client.js` 用侧栏刷新（unlag）热重载，改 `index.js` / `scanner.js` 需要重载插件宿主。
+
+```bash
+node --check index.js && node --check scanner.js && node --check ai.js && node --check client.js
+node --test test/
+node examples/scan-cli.mjs fixtures/sample-repo --offline
+```
+
+## 设计约束（请先读）
+
+1. **Unknown > Guess**：拿不到版本就标 `unknown` 并说明原因，不填默认值、不用字符串相似度猜。
+2. **当前版本只认锁文件/清单**：`package.json` 的 semver 范围不是已安装版本，不能拿来当现状。
+3. **风险分可复现**：分数只由差距幅度与依赖类型决定；改规则要同时改文档与测试。
+4. **AI 输出是观点**：不得在 UI 里把模型结论写成事实；提示词不得编造发布说明。
+5. **不做黑箱**：新增数据源必须写清来源，接口失败要在界面里可见。
+
+## 新增一个上游数据源
+
+在 `scanner.js` 的 `LATEST_SOURCES` 里加一个 `(name, force, cache) => Promise<{ version, source, error? }>`：
+
+```js
+pypi: (name, force, cache) => cached(cache, `pypi:${name}`, async () => {
+  const res = await fetchJson(`https://pypi.org/pypi/${name}/json`);
+  // 返回 { version, source: 'PyPI' } 或 { version: null, source: 'PyPI', error }
+}, force),
+```
+
+然后在 `scanRoots` 里把对应的组件接到这个源，并在 `gradeComponent` 里决定差距语义（例如 Python 的预发布版本要不要参与比较）。
+
+## 新增一个生态
+
+1. `discover*Projects(root)`：找到项目目录。
+2. `load*Project(root, dir)`：解析清单与锁文件，返回统一结构（`name`、`installed`、`range`、`manifest`、`lockfile`、`depType`、`dependents`、`service`）。
+3. 在 `scanRoots` 里挂上、在 `gradeComponent` 里处理特殊语义。
+4. 在 `fixtures/` 加一个最小仓库夹具，并在 `test/scanner.test.mjs` 里断言：
+   - 当前版本取自锁文件而不是范围；
+   - 依赖类型与引用数正确；
+   - 离线模式下是 `unknown` 而不是瞎猜。
+
+## 新增镜像上游版本
+
+`INFRA_PRODUCTS` 加映射（镜像名 → endoflife.date 的 product slug）；endoflife 没有的产品，就在 `LATEST_SOURCES` 里单独写适配器。
+
+## 提交与 PR
+
+- 提交信息用 Conventional Commits：`feat: …`、`fix: …`、`docs: …`、`test: …`。
+- 一个 PR 一件事；改行为要带测试，改规则要带文档。
+- PR 描述里写清：改了什么、为什么、怎么验证的（贴命令输出）。
+- 不要在代码或示例里提交真实密钥、内网地址和私有仓库路径。
+
+## 报告问题
+
+请附上：
+
+- 你的仓库形态（包管理器、是否有锁文件、monorepo 还是单包）；
+- 面板里的组件名与「数据来源」那一行；
+- 如果涉及解析错误，附最小可复现的 `package.json` / `Cargo.toml` 片段（脱敏）。
+
+## 行为准则
+
+就事论事，不人身攻击；对事不对人。维护者保留合并与否的决定权。

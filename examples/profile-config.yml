@@ -1,0 +1,19 @@
+# 放进你自己的 DSH profile patch 层（cordis.patch.yml）。
+# 覆盖插件行 config；`id` 必须和插件行一致。
+
+# 1) 单仓库
+- id: project-ops
+  config:
+    roots:
+      - /Users/you/code/your-repo
+
+# 2) 多仓库：roots 是数组，每个 root 独立扫描
+- id: project-ops
+  config:
+    roots:
+      - /Users/you/code/web
+      - /Users/you/code/api
+    # 3) 固定 AI 解读使用的模型（可选）
+    ai:
+      provider: deepseek
+      model: deepseek-chat

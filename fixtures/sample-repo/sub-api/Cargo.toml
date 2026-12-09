@@ -1,0 +1,11 @@
+[package]
+name = "sub-api"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+scraper = "0.24"
+
+[dev-dependencies]
+proptest = "1"
