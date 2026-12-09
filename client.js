@@ -116,6 +116,7 @@ window.__ModuleLoader__.load({
 .po-ws { display:grid; grid-template-columns:repeat(auto-fill,minmax(240px,1fr)); gap:8px; margin:12px 0 4px; }
 .po-ws-item { text-align:left; border:1px solid var(--dsw-alias-border-l1, rgba(148,163,184,.22)); border-radius:9px; padding:8px 10px; background: var(--dsw-alias-bg-layer-1, #111827); color:inherit; font:inherit; cursor:pointer; display:flex; flex-direction:column; gap:2px; }
 .po-ws-item:hover { border-color: var(--dsw-alias-brand-primary, #3b82f6); }
+.po-ws-item.active { border-color: var(--dsw-alias-brand-primary, #3b82f6); box-shadow: 0 0 0 1px var(--dsw-alias-brand-primary, #3b82f6) inset; }
 .po-ws-name { font-weight:650; font-size:12.5px; display:flex; align-items:center; gap:6px; }
 .po-ws-meta { font-size:10.5px; color: var(--dsw-alias-label-secondary, #94a3b8); }
 .po-ws-path { font-size:10px; color: var(--dsw-alias-label-secondary, #94a3b8); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
@@ -585,6 +586,7 @@ window.__ModuleLoader__.load({
       const [probing, setProbing] = useState(false);
       const [workspaces, setWorkspaces] = useState([]);
       const [showAllWorkspaces, setShowAllWorkspaces] = useState(false);
+      const [activePath, setActivePath] = useState('');
 
       useEffect(() => {
         let alive = true;
@@ -600,17 +602,10 @@ window.__ModuleLoader__.load({
         return () => { alive = false; };
       }, []);
 
-      function pickWorkspace(target) {
-        setMode('local');
-        setValue(target);
-        setPreview(null);
-        setError(null);
-        prepare(target);
-      }
-
       async function prepare(target) {
         const nextValue = typeof target === 'string' ? target : value;
         setBusy('prepare');
+        setActivePath(nextValue);
         setError(null);
         setPreview(null);
         try {
@@ -638,7 +633,7 @@ window.__ModuleLoader__.load({
       async function confirm() {
         if (!preview) return;
         setBusy('confirm');
-        setError('');
+        setError(null);
         try {
           const res = await fetch(CONFIRM, {
             method: 'POST',
@@ -650,9 +645,15 @@ window.__ModuleLoader__.load({
           if (!res.ok) throw new Error(data.error || 'HTTP ' + res.status);
           props.onDone(data.project);
         } catch (err) {
-          setError(err && err.message ? err.message : String(err));
+          setError({ message: err && err.message ? err.message : String(err) });
           setBusy('');
         }
+      }
+
+      function pickWorkspace(target) {
+        setMode('local');
+        setValue(target);
+        prepare(target);
       }
 
       const suggestions = Array.isArray(props.suggestions) ? props.suggestions : [];
@@ -669,7 +670,7 @@ window.__ModuleLoader__.load({
         h('div', { className: 'po-field' },
           h('input', {
             className: 'po-input',
-            placeholder: mode === 'local' ? '本地目录绝对路径，例如 /Users/you/code/repo' : 'https://github.com/owner/repo（或 gitee.com）',
+            placeholder: mode === 'local' ? '本地目录绝对路径，或点下方工作区直接选' : 'https://github.com/owner/repo（或 gitee.com）',
             value,
             onChange: (event) => { setValue(event.target.value); setPreview(null); setError(null); },
             onKeyDown: (event) => { if (event.key === 'Enter' && !busy) prepare(); },
@@ -682,35 +683,13 @@ window.__ModuleLoader__.load({
             ? h('button', { className: 'po-btn', disabled: !value.trim(), onClick: () => setProbing(true) }, 'AI 探索生态')
             : null,
         ),
-        workspaces.length
-          ? h('div', null,
-              h('div', { className: 'po-sub', style: { marginTop: 14 } },
-                'DSH 里正在开发的项目（' + workspaces.length + ' 个，点一下直接校验）'),
-              h('div', { className: 'po-ws' },
-                ...(showAllWorkspaces ? workspaces : workspaces.slice(0, 6)).map((ws) => h('button', {
-                  key: ws.path,
-                  className: 'po-ws-item',
-                  title: ws.path,
-                  onClick: () => pickWorkspace(ws.path),
-                },
-                  h('span', { className: 'po-ws-name' }, ws.name, ws.detected ? h('span', { className: 'po-badge same' }, '含清单') : null),
-                  h('span', { className: 'po-ws-meta' }, ws.sessions + ' 个会话 · ' + fmtRelative(ws.lastActiveAt)),
-                  h('span', { className: 'po-ws-path' }, ws.path),
-                )),
-              ),
-              workspaces.length > 6
-                ? h('button', { className: 'po-btn', style: { marginTop: 6 }, onClick: () => setShowAllWorkspaces(!showAllWorkspaces) }, showAllWorkspaces ? '收起' : '显示全部 ' + workspaces.length + ' 个')
-                : null,
-            )
-          : null,
-        suggestions.length
-          ? h('div', { className: 'po-sugg' },
-              ...suggestions.map((item) => h('button', { key: item, onClick: () => { setMode('local'); setValue(item); setPreview(null); } }, item)),
-            )
+        // 结果紧跟表单，点完就能看到，不再被工作区列表挤到屏幕外
+        busy === 'prepare'
+          ? h('div', { className: 'po-note', style: { marginTop: 8 } }, '正在校验 ' + (activePath || value || '') + ' …')
           : null,
         error
           ? h('div', null,
-              h('div', { className: 'po-alert', style: { marginTop: 12 } }, error.message),
+              h('div', { className: 'po-alert', style: { marginTop: 8 } }, error.message),
               error.recognized && error.recognized.length
                 ? h('div', { className: 'po-note', style: { marginTop: 6 } }, '识别到项目标记：' + error.recognized.join('、') + '。这些生态暂时不做版本比对；想扫它需要在 stack 配置里扩展生态并实现对应解析。')
                 : null,
@@ -740,6 +719,32 @@ window.__ModuleLoader__.load({
                 props.canCancel ? h('button', { className: 'po-btn', onClick: props.onCancel }, '取消') : null,
                 h('button', { className: 'po-btn primary', disabled: busy === 'confirm', onClick: confirm }, busy === 'confirm' ? '确认中…' : '确认并开始扫描'),
               ),
+            )
+          : null,
+        workspaces.length
+          ? h('div', null,
+              h('div', { className: 'po-sub', style: { marginTop: 14 } },
+                'DSH 里正在开发的项目（' + workspaces.length + ' 个，点一下直接校验）'),
+              h('div', { className: 'po-ws' },
+                ...(showAllWorkspaces ? workspaces : workspaces.slice(0, 6)).map((ws) => h('button', {
+                  key: ws.path,
+                  className: 'po-ws-item' + (activePath === ws.path ? ' active' : ''),
+                  title: ws.path,
+                  onClick: () => pickWorkspace(ws.path),
+                },
+                  h('span', { className: 'po-ws-name' }, ws.name, ws.detected ? h('span', { className: 'po-badge same' }, '含清单') : null),
+                  h('span', { className: 'po-ws-meta' }, ws.sessions + ' 个会话 · ' + fmtRelative(ws.lastActiveAt) + (activePath === ws.path && busy === 'prepare' ? ' · 校验中…' : '')),
+                  h('span', { className: 'po-ws-path' }, ws.path),
+                )),
+              ),
+              workspaces.length > 6
+                ? h('button', { className: 'po-btn', style: { marginTop: 6 }, onClick: () => setShowAllWorkspaces(!showAllWorkspaces) }, showAllWorkspaces ? '收起' : '显示全部 ' + workspaces.length + ' 个')
+                : null,
+            )
+          : null,
+        suggestions.length
+          ? h('div', { className: 'po-sugg' },
+              ...suggestions.map((item) => h('button', { key: item, onClick: () => { setMode('local'); setValue(item); setPreview(null); } }, item)),
             )
           : null,
         props.canCancel ? h('div', { className: 'foot', style: { display: 'flex', justifyContent: 'flex-end', marginTop: 10 } },
