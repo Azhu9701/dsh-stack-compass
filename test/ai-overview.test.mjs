@@ -130,3 +130,33 @@ test('输出被截断时用更大额度重试', async () => {
   assert.ok(requests[1].maxTokens > requests[0].maxTokens, '重试额度应更大');
   assert.ok(requests[1].maxTokens <= 16000, '不应超过上限');
 });
+
+test('推荐事实包含项目自述，提示词要求先读 README', async () => {
+  const { recommendFacts, recommendTech } = await import('../ai.js');
+  const report = { project: { name: 'emibot', path: '/tmp/emibot' }, checkedAt: 'x', summary: { total: 1 }, components: [{ name: 'react', ecosystem: 'npm', service: 'emibot', installed: '19.2.1', latest: '19.3.1', score: 10, risk: 'low' }] };
+  const trending = { date: '2026-12-10', source: 'github', items: [{ repo: 'acme/alpha', language: 'TypeScript', stars: 100, starsToday: 5, description: 'demo' }] };
+  const brief = { description: '聚身之家官网', readme: '# 聚身之家\n机器人产业目录网站', readmeFile: 'README.md', truncated: false, readmeHash: 'abc123' };
+  const facts = recommendFacts(report, trending, brief);
+  assert.equal(facts.projectBrief.readmeFile, 'README.md');
+  assert.match(facts.projectBrief.readme, /机器人产业目录/);
+
+  const requests = [];
+  const ctx = {
+    get(name) {
+      if (name !== 'llm') return undefined;
+      return {
+        listProviders: async () => [{ id: 'p' }],
+        listModels: async () => [{ id: 'm' }],
+        resolveModelInfo: async () => ({ reasoning: { efforts: [] } }),
+        stream: async function* (request) {
+          requests.push(request);
+          yield { type: 'text-delta', text: JSON.stringify({ recommendations: [{ repo: 'acme/alpha', why: 'w', evidence: 'e', risk: 'r', action: 'a' }], verdict: 'v', note: '' }) };
+          yield { type: 'finish', reason: { kind: 'ok' } };
+        },
+      };
+    },
+  };
+  await recommendTech(ctx, {}, facts);
+  assert.match(requests[0].system, /README/);
+  assert.match(requests[0].messages[0].content[0].text, /机器人产业目录/, '事实里应带 README 摘录');
+});

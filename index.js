@@ -17,7 +17,7 @@ import process from 'node:process';
 import { createLatestCache, findUsageEvidence, scanRoots } from './scanner.js';
 import { interpretComponent, interpretOverview, llmAvailable, overviewFacts, recommendFacts, recommendTech } from './ai.js';
 import { getBonfyArchive, getHistory, getTrending, getWeeklyTrending, listBonfyDates, listWeeklyKeys, readSnapshot } from './trending.js';
-import { browseDirectories, clearState, confirmProject, parseRepoUrl, prepareProject, readState } from './project.js';
+import { browseDirectories, clearState, confirmProject, parseRepoUrl, prepareProject, readProjectBrief, readState } from './project.js';
 import { stackFromConfig } from './stack-config.js';
 import { translateItems } from './translate.js';
 import { listDshWorkspaces } from './workspaces.js';
@@ -226,7 +226,10 @@ export function apply(ctx, config) {
           return;
         }
         try {
-          const report = await scanRoots({ roots: [state.project.path], cache: latestCache, stack: await currentStack() });
+          const [report, brief] = await Promise.all([
+            scanRoots({ roots: [state.project.path], cache: latestCache, stack: await currentStack() }),
+            readProjectBrief(state.project.path).catch(() => null),
+          ]);
           // 给重点组件补"在本项目哪里在用"的证据，让总览能说人话
           const top = report.components
             .slice()
@@ -246,7 +249,7 @@ export function apply(ctx, config) {
               component.usage = [];
             }
           }
-          const facts = overviewFacts({ ...report, project: state.project });
+          const facts = overviewFacts({ ...report, project: state.project }, brief);
           const result = await interpretOverview(ctx, config, facts);
           sendJson(res, 200, result);
         } catch (error) {
@@ -359,15 +362,16 @@ export function apply(ctx, config) {
           const body = await jsonBody(req).catch(() => ({}));
           const period = body && (body.period === 'weekly' || body.period === 'archive') ? body.period : 'daily';
           const wantedDate = body && typeof body.date === 'string' ? body.date : '';
-          const [report, trending] = await Promise.all([
+          const [report, trending, brief] = await Promise.all([
             scanRoots({ roots: [state.project.path], cache: latestCache, stack: await currentStack() }),
             period === 'weekly'
               ? getWeeklyTrending({ force: false })
               : period === 'archive'
                 ? getBonfyArchive({ date: wantedDate })
                 : getTrending({ force: false }),
+            readProjectBrief(state.project.path).catch(() => null),
           ]);
-          const facts = recommendFacts({ ...report, project: state.project }, trending);
+          const facts = recommendFacts({ ...report, project: state.project }, trending, brief);
           const result = await recommendTech(ctx, config, facts);
           sendJson(res, 200, { ...result, trendingDate: trending.date, trendingSource: trending.source });
         } catch (error) {

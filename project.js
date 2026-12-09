@@ -10,6 +10,7 @@
 // - 只读克隆，不执行仓库里的任何脚本、不跑构建。
 
 import path from 'node:path';
+import { createHash } from 'node:crypto';
 import os from 'node:os';
 import { access, mkdir, readFile, readdir, stat, writeFile } from 'node:fs/promises';
 import { execFile } from 'node:child_process';
@@ -299,6 +300,38 @@ export async function confirmProject(input, config) {
   await writeState(saved);
   return saved;
 }
+// ---------- 项目自述：让 AI 先读懂项目再开口 ----------
+
+const README_FILES = ['README.zh.md', 'README.zh-CN.md', 'README_CN.md', 'README.md', 'readme.md', 'Readme.md'];
+const BRIEF_MAX_CHARS = 6000;
+
+export async function readProjectBrief(root, options) {
+  const maxChars = options && Number(options.maxChars) > 0 ? Number(options.maxChars) : BRIEF_MAX_CHARS;
+  let description = null;
+  try {
+    const pkg = JSON.parse(await readFile(path.join(root, 'package.json'), 'utf8'));
+    if (typeof pkg.description === 'string' && pkg.description.trim()) description = pkg.description.trim();
+  } catch {
+    /* 没有 package.json 或没有描述 */
+  }
+  let readme = null;
+  let readmeFile = null;
+  let truncated = false;
+  for (const name of README_FILES) {
+    try {
+      const raw = await readFile(path.join(root, name), 'utf8');
+      readme = raw.slice(0, maxChars);
+      readmeFile = name;
+      truncated = raw.length > maxChars;
+      break;
+    } catch {
+      /* 试下一个文件名 */
+    }
+  }
+  const readmeHash = readme ? createHash('sha256').update(readme).digest('hex').slice(0, 16) : null;
+  return { description, readme, readmeFile, truncated, readmeHash };
+}
+
 // ---------- 目录浏览：选择项目时不要求手打路径 ----------
 
 const BROWSE_SKIP = new Set([

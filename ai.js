@@ -8,6 +8,7 @@
 
 import path from 'node:path';
 import { findUsageEvidence } from './scanner.js';
+import { createHash } from 'node:crypto';
 import { stackFromConfig } from './stack-config.js';
 
 const REASONING_LEVEL_ORDER = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
@@ -286,7 +287,8 @@ async function evidenceOf(component, stack) {
 
 const OVERVIEW_SYSTEM_PROMPT = [
   '你是技术负责人，向一位不写代码、但要为升级拍板的项目主人汇报。',
-  '你拿到的是事实：各组件的当前/最新版本、落后幅度、风险分、所属服务、被引用数，以及重点组件的官方简介和在本项目源码里的使用位置。',
+  '你拿到的是事实：项目自述（README 摘录）、各组件的当前/最新版本、落后幅度、风险分、所属服务、被引用数，以及重点组件的官方简介和在本项目源码里的使用位置。',
+  '先用 README 搞清楚这个项目是做什么的、服务谁、哪些链路是核心，再判断升级会影响到什么。',
   '全程说人话，硬性要求：',
   '- 禁止把内部术语当结论：不要出现 "prod"、"medium"、"0.x 跨小版本"、"风险分 90" 这类字眼；要翻译成白话，比如"生产环境在用""落后挺多但不算急""落后挺多且可能不兼容"。数字最多当辅助。',
   '- 每个建议升级的东西，必须回答两件事：',
@@ -299,7 +301,7 @@ const OVERVIEW_SYSTEM_PROMPT = [
   '只输出严格 JSON：{"verdict":"…","priorities":[{"name":"…","benefit":"…","risk":"…","action":"…"}],"patterns":["…"],"leaveAlone":["…"],"note":"…"}',
 ].join('\n');
 
-export function overviewFacts(report) {
+export function overviewFacts(report, brief) {
   const components = Array.isArray(report.components) ? report.components : [];
   const summary = report.summary || {};
   const byService = {};
@@ -313,6 +315,13 @@ export function overviewFacts(report) {
   return {
     project: report.project || null,
     checkedAt: report.checkedAt,
+    projectBrief: {
+      description: brief && brief.description ? brief.description : null,
+      readme: brief && typeof brief.readme === 'string' ? brief.readme : null,
+      readmeFile: brief && brief.readmeFile ? brief.readmeFile : null,
+      truncated: !!(brief && brief.truncated),
+      readmeHash: brief && brief.readmeHash ? brief.readmeHash : null,
+    },
     summary,
     byService,
     topComponents: byScore.slice(0, 15).map((c) => ({
@@ -399,14 +408,16 @@ export async function interpretOverview(ctx, config, facts) {
 // ---------- AI 先进技术推荐：基于当前技术栈 + 热门榜单 ----------
 
 const RECOMMEND_SYSTEM = [
-  '你是工程负责人，要根据"当前技术栈"与"GitHub 热门榜单（含连续上榜天数）"给出先进技术推荐。',
-  '硬性约束：只允许推荐榜单 items 里出现的仓库；stars/增长只能引用给定数字，禁止编造 star 数、排名或趋势；没有适合的就少推。',
-  '每条推荐都要回答三件事：为什么适合我们这个栈、证据是什么（榜单数字）、第一步怎么小成本试水（不要立刻替换核心组件）。',
-  '只输出严格 JSON：{"recommendations":[{"repo":"owner/name","why":"结合我们栈的用途","evidence":"榜单数字","risk":"引入风险","action":"第一步"}],"verdict":"1-2 句整体判断","note":"没覆盖或不确定之处"}',
+  '你是工程负责人，要根据"项目自述（README 摘录）+ 当前技术栈 + GitHub 热门榜单"给出先进技术推荐。',
+  '第一步必须先读懂项目：README 说这个项目是做什么的、服务谁、现在怎么实现；推荐必须建立在这个理解上，而不是泛泛的"同语言、热度高"。',
+  '硬性约束：只允许推荐榜单 items 里出现的仓库；stars/增长只能引用给定数字，禁止编造 star 数、排名或趋势；没有适合的就少推，并在 note 里说明为什么大部分不推荐。',
+  '每条推荐都要回答四件事：为什么这个项目用得上它（结合 README 的业务与现状）、证据是什么（榜单数字）、引入风险（结合 README 的技术栈与部署方式）、第一步怎么小成本试水（不要立刻替换核心组件）。',
+  'README 里没有的信息不要脑补；README 缺失或被截断时在 note 里说明。',
+  '只输出严格 JSON：{"recommendations":[{"repo":"owner/name","why":"结合项目业务的用途","evidence":"榜单数字","risk":"引入风险","action":"第一步"}],"verdict":"1-2 句整体判断","note":"没推荐的原因与不确定之处"}',
   'recommendations 2-5 条，中文。',
 ].join('\n');
 
-export function recommendFacts(report, trending) {
+export function recommendFacts(report, trending, brief) {
   const components = Array.isArray(report.components) ? report.components : [];
   const byEco = {};
   for (const component of components) {
@@ -429,6 +440,13 @@ export function recommendFacts(report, trending) {
   return {
     project: report.project ? { name: report.project.name, path: report.project.path } : null,
     checkedAt: report.checkedAt,
+    projectBrief: {
+      description: brief && brief.description ? brief.description : null,
+      readme: brief && typeof brief.readme === 'string' ? brief.readme : null,
+      readmeFile: brief && brief.readmeFile ? brief.readmeFile : null,
+      truncated: !!(brief && brief.truncated),
+      readmeHash: brief && brief.readmeHash ? brief.readmeHash : null,
+    },
     stack: { summary: report.summary, ecosystems: byEco, notable },
     trending: { date: trending && trending.date, source: trending && trending.source, items },
   };
@@ -438,7 +456,7 @@ export async function recommendTech(ctx, config, facts) {
   if (!facts || !facts.trending || !Array.isArray(facts.trending.items) || !facts.trending.items.length) {
     throw new Error('热门榜单还没有数据，先刷新榜单');
   }
-  const key = 'rec:' + (facts.project ? facts.project.path : '') + ':' + facts.trending.date + ':' + facts.trending.items.length;
+  const key = 'rec:' + (facts.project ? facts.project.path : '') + ':' + facts.trending.date + ':' + facts.trending.items.length + ':' + (facts.projectBrief ? facts.projectBrief.readmeHash : '');
   const hit = recommendCache.get(key);
   if (hit) return { ...hit, cached: true };
 
