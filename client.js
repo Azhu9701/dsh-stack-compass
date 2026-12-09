@@ -809,10 +809,13 @@ window.__ModuleLoader__.load({
       const items = Array.isArray(today.items) ? today.items : [];
       const history = Array.isArray(data.history) ? data.history : [];
 
+      const sameCount = items.filter((item) => sameEcosystem(item.language)).length;
       const head = h('div', { className: 'po-side-head' },
         h('div', null,
           h('div', { className: 'po-side-title' }, '热门榜'),
-          h('div', { className: 'po-sub' }, (today.date || '—') + (today.source ? ' · ' + today.source : '')),
+          h('div', { className: 'po-sub' },
+            (today.date || '—') + (today.source ? ' · ' + today.source : '') + (sameCount ? ' · 同栈 ' + sameCount + ' 条' : ''),
+          ),
         ),
         h('div', { style: { marginLeft: 'auto', display: 'flex', gap: 6, flexWrap: 'wrap' } },
           h('button', { className: 'po-chip' + (period === 'daily' ? ' active' : ''), onClick: () => switchPeriod('daily') }, '今日'),
