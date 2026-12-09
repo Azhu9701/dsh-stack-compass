@@ -117,7 +117,7 @@ function stringList(value, limit = 4) {
     .slice(0, limit);
 }
 
-async function streamOnce(ctx, route, prompt) {
+async function streamOnce(ctx, route, prompt, systemPrompt) {
   const llm = ctx.get('llm');
   if (!llm?.stream) throw new Error('DSH LLM 服务不可用');
   const effort = await resolveReasoningEffort(ctx, route);
@@ -129,7 +129,7 @@ async function streamOnce(ctx, route, prompt) {
     provider: route.provider,
     model: route.model,
     messages: [{ role: 'user', content: [{ type: 'text', text: prompt }] }],
-    system: SYSTEM_PROMPT,
+    system: systemPrompt || SYSTEM_PROMPT,
     temperature: 0.2,
     maxTokens: MAX_TOKENS,
     ...(effort ? { reasoningEffort: effort } : {}),
@@ -236,4 +236,97 @@ async function evidenceOf(component) {
     }
   }
   return { officialSummary, usage: usage.hits, scanned: usage.scanned };
+}
+// ---------- 全栈一次性分析：一键掌握技术栈现状 ----------
+
+const OVERVIEW_SYSTEM_PROMPT = [
+  '你是技术负责人，对一个项目的技术栈做一次性体检。',
+  '你拿到的是事实：项目信息、组件总数与风险分布、按服务的分布、风险分最高的组件清单（当前/最新版本、差距、依赖类型、被引用数）、已停止支持的分支。',
+  '必须基于这些事实回答，不许编造版本号、发布日期或未给出的变更细节。',
+  'verdict 要直接说清现状（多少组件要动、最重的风险是什么、值不值得现在升）。',
+  'priorities 是 2-5 个最该先动的组件，每条要写清为什么先动它（差距幅度、EOL、被引用面、服务关键度）和第一该做什么。',
+  'patterns 写跨组件的观察（比如"同一服务的依赖普遍落后 N 个小版本""类型定义与运行时脱节"）；leaveAlone 写明确可以暂缓的部分和理由。',
+  '只输出严格 JSON：{"verdict":"2-3 句","priorities":[{"name":"…","why":"…","action":"…"}],"patterns":["…"],"leaveAlone":["…"],"note":"不确定或没核对的地方"}',
+].join('\n');
+
+export function overviewFacts(report) {
+  const components = Array.isArray(report.components) ? report.components : [];
+  const summary = report.summary || {};
+  const byService = {};
+  for (const c of components) {
+    const key = c.service || '未知';
+    byService[key] = byService[key] || { total: 0, high: 0, medium: 0, low: 0 };
+    byService[key].total += 1;
+    byService[key][c.risk] = (byService[key][c.risk] || 0) + 1;
+  }
+  const byScore = components.slice().sort((a, b) => b.score - a.score || (RISK_ORDER_OF[a.risk] || 9) - (RISK_ORDER_OF[b.risk] || 9));
+  return {
+    project: report.project || null,
+    checkedAt: report.checkedAt,
+    summary,
+    byService,
+    topComponents: byScore.slice(0, 15).map((c) => ({
+      name: c.name,
+      service: c.service,
+      ecosystem: c.ecosystem,
+      installed: c.installed,
+      latest: c.latest,
+      gap: c.gap ? c.gap.label : null,
+      score: c.score,
+      risk: c.risk,
+      depType: c.depType,
+      dependents: c.dependents || 0,
+      eol: !!c.eol,
+    })),
+    eolBranches: components.filter((c) => c.eol).map((c) => c.name),
+  };
+}
+
+const RISK_ORDER_OF = { high: 0, medium: 1, low: 2, ok: 3, types: 4, unknown: 5 };
+
+function stringListLoose(value, limit = 5) {
+  if (!Array.isArray(value)) return [];
+  return value.map((item) => (typeof item === 'string' ? item.trim() : '')).filter((item) => item !== '').slice(0, limit);
+}
+
+const overviewCache = new Map();
+
+export async function interpretOverview(ctx, config, facts) {
+  if (!facts || !facts.summary) throw new Error('缺少技术栈事实');
+  const key = 'v1:' + facts.checkedAt + ':' + (facts.project ? facts.project.path : '') + ':' + facts.summary.total;
+  const hit = overviewCache.get(key);
+  if (hit) return { ...hit, cached: true };
+
+  const route = await resolveModelRoute(ctx, config && config.ai);
+  if (!route) throw new Error('没有可用的模型：先在 DSH 里配置一个 LLM 提供方');
+
+  const prompt = '技术栈体检事实（JSON）：\n' + JSON.stringify(facts, null, 2);
+  const text = await streamOnce(ctx, route, prompt, OVERVIEW_SYSTEM_PROMPT);
+  const parsed = extractJson(text);
+  if (!parsed) throw new Error('AI 返回内容不是合法 JSON');
+
+  const priorities = Array.isArray(parsed.priorities)
+    ? parsed.priorities
+        .filter((item) => item && typeof item === 'object')
+        .map((item) => ({
+          name: typeof item.name === 'string' ? item.name.trim() : '',
+          why: typeof item.why === 'string' ? item.why.trim() : '',
+          action: typeof item.action === 'string' ? item.action.trim() : '',
+        }))
+        .filter((item) => item.name !== '')
+        .slice(0, 5)
+    : [];
+
+  const result = {
+    verdict: typeof parsed.verdict === 'string' ? parsed.verdict.trim().slice(0, 1200) : '',
+    priorities,
+    patterns: stringListLoose(parsed.patterns, 6),
+    leaveAlone: stringListLoose(parsed.leaveAlone, 6),
+    note: typeof parsed.note === 'string' ? parsed.note.trim().slice(0, 600) : '',
+    model: route,
+    generatedAt: new Date().toISOString(),
+  };
+  if (!result.verdict) throw new Error('AI 没有给出总评');
+  overviewCache.set(key, result);
+  return { ...result, cached: false };
 }

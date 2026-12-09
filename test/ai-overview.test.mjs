@@ -1,0 +1,58 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { interpretOverview } from '../ai.js';
+
+function fakeCtx(payload, capture) {
+  return {
+    get(name) {
+      if (name === 'llm') {
+        return {
+          listProviders: async () => [{ id: 'p', name: 'Provider' }],
+          listModels: async () => [{ id: 'm' }],
+          resolveModelInfo: async () => ({ reasoning: { efforts: [] } }),
+          stream: async function* (request) {
+            capture.push(request);
+            yield { type: 'text-delta', text: '```json\n' + JSON.stringify(payload) + '\n```' };
+            yield { type: 'finish', reason: { kind: 'ok' } };
+          },
+        };
+      }
+      return undefined;
+    },
+  };
+}
+
+test('interpretOverview 解析模型 JSON 并规范优先项', async () => {
+  const capture = [];
+  const ctx = fakeCtx({
+    verdict: '需要优先处理 2 个跨大版本依赖。',
+    priorities: [{ name: 'react', why: '落后 2 个大版本', action: '先升 19.x' }, { name: '', why: 'x' }],
+    patterns: ['同一服务的生产依赖普遍落后'],
+    leaveAlone: ['类型定义'],
+    note: '未核对发布说明',
+  }, capture);
+  const result = await interpretOverview(ctx, {}, { summary: { total: 3 }, checkedAt: '2026-12-10T00:00:00.000Z', project: { path: '/tmp/x' } });
+  assert.equal(result.verdict.includes('优先'), true);
+  assert.equal(result.priorities.length, 1, '空 name 的优先项应被过滤');
+  assert.equal(result.priorities[0].action, '先升 19.x');
+  assert.deepEqual(result.patterns, ['同一服务的生产依赖普遍落后']);
+  assert.equal(result.model.model, 'm');
+  assert.equal(capture.length, 1);
+  assert.match(capture[0].system, /只输出严格 JSON/);
+});
+
+test('interpretOverview 在模型缺 verdict 时报错而不是返回空壳', async () => {
+  const ctx = fakeCtx({ priorities: [], patterns: [] }, []);
+  await assert.rejects(
+    () => interpretOverview(ctx, {}, { summary: { total: 1 }, checkedAt: '2026-12-10T00:00:01.000Z', project: { path: '/tmp/y' } }),
+    /总评/,
+  );
+});
+
+test('interpretOverview 没有可用模型时给出明确错误', async () => {
+  const ctx = { get: () => undefined };
+  await assert.rejects(
+    () => interpretOverview(ctx, {}, { summary: { total: 1 }, checkedAt: '2026-12-10T00:00:02.000Z' }),
+    /模型/,
+  );
+});

@@ -13,6 +13,8 @@ window.__ModuleLoader__.load({
     const PROJECT = '/project-ops/project';
     const PREPARE = '/project-ops/project/prepare';
     const CONFIRM = '/project-ops/project/confirm';
+    const BROWSE = '/project-ops/browse';
+    const OVERVIEW = '/project-ops/ai-overview';
     const AI = '/project-ops/ai-interpret';
     const DENSITY_KEY = 'project-ops-density';
 
@@ -109,6 +111,22 @@ window.__ModuleLoader__.load({
 .po-sugg { display:flex; gap:6px; flex-wrap:wrap; margin:8px 0 0; }
 .po-sugg button { border:1px dashed var(--dsw-alias-border-l1, rgba(148,163,184,.3)); background:transparent; color: var(--dsw-alias-label-secondary, #94a3b8); border-radius:6px; padding:3px 8px; font-size:11px; cursor:pointer; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
 .po-sugg button:hover { border-color: var(--dsw-alias-brand-primary, #3b82f6); color: inherit; }
+.po-browse { width:min(640px,100%); max-height:82vh; overflow:auto; background: var(--dsw-alias-bg-layer-1, #111827); border:1px solid var(--dsw-alias-border-l2, rgba(148,163,184,.25)); border-radius:13px; padding:15px 17px; box-shadow:0 26px 64px rgba(0,0,0,.4); }
+.po-browse .bar { display:flex; gap:8px; align-items:center; margin-bottom:8px; }
+.po-browse .path { flex:1 1 auto; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size:11.5px; color: var(--dsw-alias-label-secondary, #94a3b8); word-break:break-all; }
+.po-browse .short { display:flex; gap:6px; flex-wrap:wrap; margin-bottom:10px; }
+.po-browse .short button { border:1px dashed var(--dsw-alias-border-l1, rgba(148,163,184,.3)); background:transparent; color: var(--dsw-alias-label-secondary, #94a3b8); border-radius:6px; padding:3px 8px; font-size:11px; cursor:pointer; }
+.po-browse .list { border-top:1px solid var(--dsw-alias-border-l1, rgba(148,163,184,.14)); }
+.po-browse .folder { display:flex; align-items:center; gap:8px; width:100%; text-align:left; background:transparent; border:0; border-bottom:1px solid var(--dsw-alias-border-l1, rgba(148,163,184,.1)); color:inherit; font:inherit; padding:7px 4px; cursor:pointer; border-radius:6px; }
+.po-browse .folder:hover { background: var(--dsw-alias-bg-layer-2, rgba(148,163,184,.08)); }
+.po-browse .folder .n { flex:1 1 auto; font-size:12.5px; }
+.po-browse .folder .mark { font-size:10px; color: var(--dsw-alias-label-secondary, #94a3b8); }
+.po-browse .foot { display:flex; gap:8px; justify-content:flex-end; margin-top:12px; }
+.po-over { width:min(680px,100%); max-height:86vh; overflow:auto; background: var(--dsw-alias-bg-layer-1, #111827); border:1px solid var(--dsw-alias-border-l2, rgba(148,163,184,.25)); border-radius:13px; padding:16px 18px; box-shadow:0 26px 64px rgba(0,0,0,.4); }
+.po-over .prio { border:1px solid var(--dsw-alias-border-l1, rgba(148,163,184,.18)); border-radius:9px; padding:9px 11px; margin-bottom:7px; }
+.po-over .prio .nm { font-weight:650; font-size:12.5px; }
+.po-over .prio .why { font-size:11.5px; margin-top:3px; }
+.po-over .prio .act { font-size:11.5px; margin-top:3px; color: var(--dsw-alias-label-secondary, #94a3b8); }
 .po-preview { margin-top:12px; border:1px solid var(--dsw-alias-border-l1, rgba(148,163,184,.22)); border-radius:10px; padding:12px 13px; background: var(--dsw-alias-bg-layer-2, rgba(148,163,184,.05)); }
 .po-preview .row { display:flex; justify-content:space-between; gap:12px; font-size:12px; padding:3px 0; }
 .po-preview .row .k { color: var(--dsw-alias-label-secondary, #94a3b8); white-space:nowrap; }
@@ -305,14 +323,126 @@ window.__ModuleLoader__.load({
         ));
     }
 
+    function FolderBrowser(props) {
+      const [path, setPath] = useState(props.start || '');
+      const [listing, setListing] = useState({ loading: true, error: '', data: null });
+
+      const load = useCallback(async (target) => {
+        setListing({ loading: true, error: '', data: null });
+        try {
+          const res = await fetch(BROWSE + '?path=' + encodeURIComponent(target || ''), { credentials: 'same-origin', cache: 'no-store' });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) throw new Error(data.error || 'HTTP ' + res.status);
+          setPath(data.path);
+          setListing({ loading: false, error: '', data });
+        } catch (error) {
+          setListing({ loading: false, error: error && error.message ? error.message : String(error), data: null });
+        }
+      }, []);
+
+      useEffect(() => { load(props.start || ''); }, [load, props.start]);
+
+      return h('div', { className: 'po-mask', onClick: props.onClose },
+        h('div', { className: 'po-browse', onClick: (event) => event.stopPropagation() },
+          h('div', { className: 'bar' },
+            h('button', { className: 'po-btn small', disabled: !listing.data || !listing.data.parent, onClick: () => load(listing.data ? listing.data.parent : '') }, '上一级'),
+            h('span', { className: 'path' }, listing.data ? listing.data.path : path || '—'),
+            h('button', { className: 'po-btn', onClick: () => props.onPick(listing.data ? listing.data.path : path) }, '选择此文件夹'),
+          ),
+          listing.data && listing.data.shortcuts && listing.data.shortcuts.length
+            ? h('div', { className: 'short' },
+                ...listing.data.shortcuts.map((item) => h('button', { key: item.path, onClick: () => load(item.path) }, item.label)),
+              )
+            : null,
+          listing.loading ? h('div', { className: 'po-loading' }, '正在读取目录…') : null,
+          listing.error ? h('div', { className: 'po-alert', style: { marginTop: 8 } }, listing.error) : null,
+          listing.data && !listing.loading
+            ? h('div', { className: 'list' },
+                ...(listing.data.entries.length
+                  ? listing.data.entries.map((entry) => h('button', { key: entry.path, className: 'folder', onClick: () => load(entry.path) },
+                      h('span', null, '📁'),
+                      h('span', { className: 'n' }, entry.name),
+                      entry.npm ? h('span', { className: 'mark' }, 'npm') : null,
+                      entry.cargo ? h('span', { className: 'mark' }, 'Cargo') : null,
+                      entry.compose ? h('span', { className: 'mark' }, 'compose') : null,
+                    ))
+                  : [h('div', { key: 'empty', className: 'po-note', style: { padding: '10px 2px' } }, '这个目录下没有可进入的子文件夹，选中它即可。')]),
+              )
+            : null,
+          h('div', { className: 'foot' },
+            h('button', { className: 'po-btn', onClick: props.onClose }, '取消'),
+            h('button', { className: 'po-btn', disabled: !listing.data, onClick: () => load(listing.data.parent) }, '上级'),
+            h('button', { className: 'po-btn primary', disabled: !listing.data, onClick: () => props.onPick(listing.data ? listing.data.path : path) }, '用这个文件夹'),
+          ),
+        ),
+      );
+    }
+
+    function OverviewModal(props) {
+      const [state, setState] = useState({ status: 'loading' });
+
+      const run = useCallback(async () => {
+        setState({ status: 'loading' });
+        try {
+          const res = await fetch(OVERVIEW, { method: 'POST', credentials: 'same-origin' });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) throw new Error(data.error || 'HTTP ' + res.status);
+          setState({ status: 'done', data });
+        } catch (error) {
+          setState({ status: 'error', error: error && error.message ? error.message : String(error) });
+        }
+      }, []);
+
+      useEffect(() => { run(); }, [run]);
+
+      const data = state.status === 'done' ? state.data : null;
+
+      return h('div', { className: 'po-mask', onClick: props.onClose },
+        h('div', { className: 'po-over', role: 'dialog', 'aria-modal': 'true', onClick: (event) => event.stopPropagation() },
+          h('div', { className: 'head', style: { display: 'flex', alignItems: 'center', gap: 8 } },
+            h('h3', { style: { margin: 0, fontSize: 15 } }, '技术栈现状 · AI 分析'),
+            data ? h('span', { className: 'po-tag' }, (data.model ? data.model.provider + '/' + data.model.model : '') + (data.cached ? ' · 缓存' : '')) : null,
+            h('span', { style: { marginLeft: 'auto' } }),
+            h('button', { className: 'po-btn', disabled: state.status === 'loading', onClick: run }, state.status === 'loading' ? '分析中…' : '重新分析'),
+            h('button', { className: 'po-btn', onClick: props.onClose }, '关闭'),
+          ),
+          state.status === 'loading' ? h('div', { className: 'po-loading' }, '正在让模型通读组件清单与版本差距，通常 15–40 秒。') : null,
+          state.status === 'error' ? h('div', { className: 'po-alert', style: { marginTop: 10 } }, state.error) : null,
+          data ? h('div', null,
+            h('div', { className: 'po-sec' }, h('h4', null, '总评'), h('div', { style: { fontSize: 12.5, lineHeight: 1.7 } }, data.verdict)),
+            data.priorities && data.priorities.length
+              ? h('div', { className: 'po-sec' },
+                  h('h4', null, '优先处理'),
+                  ...data.priorities.map((item, index) => h('div', { key: 'p' + index, className: 'prio' },
+                    h('div', { className: 'nm' }, (index + 1) + '. ' + item.name),
+                    item.why ? h('div', { className: 'why' }, item.why) : null,
+                    item.action ? h('div', { className: 'act' }, '→ ' + item.action) : null,
+                  )),
+                )
+              : null,
+            data.patterns && data.patterns.length
+              ? h('div', { className: 'po-sec' }, h('h4', null, '跨组件观察'), h('ul', null, ...data.patterns.map((line, i) => h('li', { key: 'pa' + i }, line))))
+              : null,
+            data.leaveAlone && data.leaveAlone.length
+              ? h('div', { className: 'po-sec' }, h('h4', null, '可以暂缓'), h('ul', null, ...data.leaveAlone.map((line, i) => h('li', { key: 'la' + i }, line))))
+              : null,
+            data.note ? h('div', { className: 'po-note' }, '说明：' + data.note) : null,
+            h('div', { className: 'po-note' }, 'AI 分析是基于组件事实的模型观点，不是发布说明；具体版本行为仍以官方 CHANGELOG 和测试结果为准。'),
+          ) : null,
+        ),
+      );
+    }
+
     function Picker(props) {
       const [mode, setMode] = useState('local');
       const [value, setValue] = useState('');
       const [busy, setBusy] = useState('');
       const [error, setError] = useState('');
       const [preview, setPreview] = useState(null);
+      const [browsing, setBrowsing] = useState(false);
 
-      async function prepare() {
+      async function prepare(target) {
+        const nextValue = typeof target === 'string' ? target : value;
         setBusy('prepare');
         setError('');
         setPreview(null);
@@ -321,7 +451,7 @@ window.__ModuleLoader__.load({
             method: 'POST',
             credentials: 'same-origin',
             headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ kind: mode, value }),
+            body: JSON.stringify({ kind: mode, value: nextValue }),
           });
           const data = await res.json().catch(() => ({}));
           if (!res.ok) throw new Error(data.error || 'HTTP ' + res.status);
@@ -372,7 +502,10 @@ window.__ModuleLoader__.load({
             onChange: (event) => { setValue(event.target.value); setPreview(null); },
             onKeyDown: (event) => { if (event.key === 'Enter' && !busy) prepare(); },
           }),
-          h('button', { className: 'po-btn', disabled: !!busy, onClick: prepare }, busy === 'prepare' ? (mode === 'remote' ? '克隆中…' : '校验中…') : '校验'),
+          h('button', { className: 'po-btn', disabled: !!busy, onClick: () => prepare() }, busy === 'prepare' ? (mode === 'remote' ? '克隆中…' : '校验中…') : '校验'),
+          mode === 'local'
+            ? h('button', { className: 'po-btn', onClick: () => setBrowsing(true) }, '浏览文件夹')
+            : null,
         ),
         suggestions.length
           ? h('div', { className: 'po-sugg' },
@@ -403,6 +536,20 @@ window.__ModuleLoader__.load({
         h('div', { className: 'po-note' },
           '远程仓库只接受 https 地址（github.com / gitee.com / gitlab.com / codeberg.org），浅克隆到 ~/.dsh/project-ops/repos 下；只读解析，不执行仓库里的任何脚本。',
         ),
+        browsing
+          ? h(FolderBrowser, {
+              start: value || '',
+              onClose: () => setBrowsing(false),
+              onPick: (picked) => {
+                setBrowsing(false);
+                setMode('local');
+                setValue(picked);
+                setPreview(null);
+                setError('');
+                prepare(picked);
+              },
+            })
+          : null,
       );
     }
 
@@ -417,6 +564,7 @@ window.__ModuleLoader__.load({
       const [query, setQuery] = useState('');
       const [hideQuiet, setHideQuiet] = useState(true);
       const [detail, setDetail] = useState(null);
+      const [overviewOpen, setOverviewOpen] = useState(false);
       const [density, setDensity] = useState(() => {
         try {
           return window.localStorage.getItem(DENSITY_KEY) === 'comfy' ? 'comfy' : 'compact';
@@ -574,6 +722,7 @@ window.__ModuleLoader__.load({
           h('div', { className: 'po-head-right' },
             h('span', { className: 'po-sub' }, '检查于 ' + fmtTime(data.checkedAt)),
             h('button', { className: 'po-btn', title: density === 'compact' ? '切换到舒适卡片' : '切换到紧凑卡片', onClick: () => switchDensity(density === 'compact' ? 'comfy' : 'compact') }, density === 'compact' ? '舒适视图' : '紧凑视图'),
+            h('button', { className: 'po-btn primary', onClick: () => setOverviewOpen(true) }, 'AI 分析现状'),
             h('button', { className: 'po-btn', onClick: () => setPhase('select') }, '切换项目'),
             h('button', { className: 'po-btn', disabled: refreshing || state.loading, onClick: refresh }, refreshing ? '重新比对中…' : '重新比对上游'),
           ),
@@ -632,6 +781,7 @@ window.__ModuleLoader__.load({
           ),
         ),
         detail ? h(Detail, { component: detail, aiAvailable: data.aiAvailable, onClose: () => setDetail(null) }) : null,
+        overviewOpen ? h(OverviewModal, { onClose: () => setOverviewOpen(false) }) : null,
       );
     }
 

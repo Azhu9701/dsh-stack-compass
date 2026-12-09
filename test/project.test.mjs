@@ -69,3 +69,22 @@ test('confirmProject 写入状态、clearState 清除，远程路径必须在缓
     delete process.env.PROJECT_OPS_STATE_DIR;
   }
 });
+
+test('browseDirectories 列出子目录并标记清单/跳过噪音目录', async () => {
+  const { browseDirectories } = await import('../project.js');
+  const listing = await browseDirectories(fixture, { roots: [fixture] });
+  assert.equal(listing.path, fixture);
+  const names = listing.entries.map((entry) => entry.name);
+  assert.ok(names.includes('sub-api'), '应列出子目录');
+  assert.ok(!names.includes('node_modules'), '不应列出 node_modules');
+  const sub = listing.entries.find((entry) => entry.name === 'sub-api');
+  assert.equal(sub.cargo, true);
+  assert.ok(!sub.npm);
+  assert.equal(listing.parent, path.dirname(fixture));
+});
+
+test('browseDirectories 拒绝相对路径与不存在的目录', async () => {
+  const { browseDirectories } = await import('../project.js');
+  await assert.rejects(() => browseDirectories('relative/dir'), /绝对路径/);
+  await assert.rejects(() => browseDirectories('/tmp/nope-not-here-999'), /目录不存在/);
+});

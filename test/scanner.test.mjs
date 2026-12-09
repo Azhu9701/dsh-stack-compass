@@ -120,3 +120,14 @@ test('用途证据：优先业务源码，测试文件排后', async () => {
   const none = await findUsageEvidence({ root: fixture, projectDir: '.', name: 'never-imported', ecosystem: 'npm' });
   assert.deepEqual(none.hits, []);
 });
+
+test('overviewFacts 汇总服务分布与最高分组件', async () => {
+  const { overviewFacts } = await import('../ai.js');
+  const report = await scanRoots({ roots: [fixture], offline: true });
+  const facts = overviewFacts({ ...report, project: { name: 'sample-repo', path: fixture } });
+  assert.equal(facts.summary.total, report.summary.total);
+  assert.equal(facts.project.name, 'sample-repo');
+  assert.ok(facts.byService['sample-repo'].total >= 1);
+  assert.ok(facts.topComponents.length <= 15);
+  assert.ok(facts.topComponents.every((item) => typeof item.name === 'string'));
+});

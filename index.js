@@ -15,14 +15,16 @@
 import path from 'node:path';
 import process from 'node:process';
 import { createLatestCache, scanRoots } from './scanner.js';
-import { interpretComponent, llmAvailable } from './ai.js';
-import { clearState, confirmProject, parseRepoUrl, prepareProject, readState } from './project.js';
+import { interpretComponent, interpretOverview, llmAvailable, overviewFacts } from './ai.js';
+import { browseDirectories, clearState, confirmProject, parseRepoUrl, prepareProject, readState } from './project.js';
 
 export const inject = ['webServer'];
 
 const PROJECT_ROUTE = '/project-ops/project';
 const PREPARE_ROUTE = '/project-ops/project/prepare';
 const CONFIRM_ROUTE = '/project-ops/project/confirm';
+const BROWSE_ROUTE = '/project-ops/browse';
+const OVERVIEW_ROUTE = '/project-ops/ai-overview';
 const REPORT_ROUTE = '/project-ops/stack-report';
 const AI_ROUTE = '/project-ops/ai-interpret';
 const MAX_BODY_BYTES = 256 * 1024;
@@ -127,6 +129,57 @@ export function apply(ctx, config) {
           sendJson(res, 200, { project });
         } catch (error) {
           sendJson(res, 400, { error: error instanceof Error ? error.message : String(error) });
+        }
+      },
+    }),
+  );
+
+  ctx.effect(() =>
+    ctx.webServer.register({
+      kind: 'exact',
+      path: BROWSE_ROUTE,
+      handler: async (req, res) => {
+        if (req.method !== 'GET') {
+          sendJson(res, 405, { error: 'method-not-allowed' });
+          return;
+        }
+        try {
+          const url = new URL(req.url || '/', 'http://127.0.0.1');
+          const target = url.searchParams.get('path') || '';
+          const listing = await browseDirectories(target, config);
+          sendJson(res, 200, listing);
+        } catch (error) {
+          sendJson(res, 400, { error: error instanceof Error ? error.message : String(error) });
+        }
+      },
+    }),
+  );
+
+  ctx.effect(() =>
+    ctx.webServer.register({
+      kind: 'exact',
+      path: OVERVIEW_ROUTE,
+      handler: async (req, res) => {
+        if (req.method !== 'POST') {
+          sendJson(res, 405, { error: 'method-not-allowed' });
+          return;
+        }
+        if (!llmAvailable(ctx)) {
+          sendJson(res, 503, { error: '没有可用的模型：先在 DSH 里配置一个 LLM 提供方' });
+          return;
+        }
+        const state = await readState();
+        if (!state.project || typeof state.project.path !== 'string') {
+          sendJson(res, 409, { error: 'no-project' });
+          return;
+        }
+        try {
+          const report = await scanRoots({ roots: [state.project.path], cache: latestCache });
+          const facts = overviewFacts({ ...report, project: state.project });
+          const result = await interpretOverview(ctx, config, facts);
+          sendJson(res, 200, result);
+        } catch (error) {
+          sendJson(res, 502, { error: error instanceof Error ? error.message : String(error) });
         }
       },
     }),

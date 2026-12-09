@@ -222,3 +222,59 @@ export async function confirmProject(input) {
   await writeState(saved);
   return saved;
 }
+// ---------- 目录浏览：选择项目时不要求手打路径 ----------
+
+const BROWSE_SKIP = new Set([
+  'node_modules', '.git', '.jj', '.svn', 'dist', 'build', 'target', '.next', '.nuxt',
+  '.venv', 'venv', 'coverage', '.cache', '.idea', '.vscode', 'Library', 'Applications', 'System',
+]);
+const BROWSE_MAX_ENTRIES = 500;
+
+export async function browseDirectories(target, config) {
+  const requested = typeof target === 'string' && target.trim() !== '' ? target.trim() : os.homedir();
+  if (!path.isAbsolute(requested)) throw new Error('需要绝对路径');
+  const dir = path.resolve(requested);
+  if (!(await existsDir(dir))) throw new Error('目录不存在：' + dir);
+
+  let dirents;
+  try {
+    dirents = await readdir(dir, { withFileTypes: true });
+  } catch (error) {
+    throw new Error('读不了这个目录（权限或不是目录）：' + (error instanceof Error ? error.message : String(error)));
+  }
+
+  const entries = [];
+  for (const entry of dirents) {
+    if (entries.length >= BROWSE_MAX_ENTRIES) break;
+    if (!entry.isDirectory()) continue;
+    if (entry.name.startsWith('.') || BROWSE_SKIP.has(entry.name)) continue;
+    const full = path.join(dir, entry.name);
+    const marks = { npm: false, cargo: false, compose: false };
+    try {
+      const names = await readdir(full);
+      marks.npm = names.includes('package.json');
+      marks.cargo = names.includes('Cargo.toml');
+      marks.compose = names.some((name) => /^docker-compose.*\.ya?ml$|^compose\.ya?ml$/.test(name));
+    } catch {
+      /* 读不了内层就当作普通目录 */
+    }
+    entries.push({ name: entry.name, path: full, ...marks });
+  }
+  entries.sort((a, b) => Number(b.npm || b.cargo) - Number(a.npm || a.cargo) || a.name.localeCompare(b.name));
+
+  const parent = path.dirname(dir);
+  const shortcuts = [];
+  const roots = config && Array.isArray(config.roots) ? config.roots : [];
+  for (const item of roots) {
+    if (typeof item === 'string' && item.trim() !== '') shortcuts.push({ label: item.trim(), path: path.resolve(item.trim()) });
+  }
+  shortcuts.push({ label: '主目录', path: os.homedir() });
+  if (path.resolve(process.cwd()) !== os.homedir()) shortcuts.push({ label: '当前工作目录', path: path.resolve(process.cwd()) });
+
+  return {
+    path: dir,
+    parent: parent === dir ? null : parent,
+    entries,
+    shortcuts: shortcuts.filter((item) => item.path !== dir),
+  };
+}
