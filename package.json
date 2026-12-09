@@ -1,7 +1,7 @@
 {
-  "name": "dsh-project-ops",
-  "version": "0.10.1",
-  "description": "DSH 项目运维插件：技术栈版本雷达，读懂依赖与运行时的版本差距，并按风险排序；AI 解读升级的好处与风险",
+  "name": "dsh-stack-compass",
+  "version": "1.0.0",
+  "description": "技术罗盘：项目技术栈版本雷达 + GitHub 热门榜 + AI 升级建议与先进技术推荐（DSH 插件）",
   "license": "MIT",
   "type": "module",
   "engines": {
@@ -11,10 +11,11 @@
     "dsh",
     "deepseek-harness",
     "plugin",
-    "project-ops",
-    "dependency",
+    "tech-stack",
+    "dependencies",
     "upgrade",
-    "tech-stack"
+    "trending",
+    "compass"
   ],
   "exports": {
     ".": "./index.js",

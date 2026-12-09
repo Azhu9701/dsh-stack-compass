@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "Project ops · Stack radar",
-    "description": "Scans lockfiles and manifests, compares installed versions with upstream latest (npm, crates.io, endoflife.date), ranks gaps by risk, and explains upgrade benefits and risks with the model configured in DSH."
+    "title": "Stack Compass",
+    "description": "Tech-stack version radar + GitHub trending + AI upgrade advice and tech recommendations for your project."
   }
 }

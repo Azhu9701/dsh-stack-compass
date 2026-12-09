@@ -1,6 +1,6 @@
-# dsh-project-ops · 技术栈雷达
+# dsh-stack-compass · 技术罗盘
 
-给 DeepSeek Harness（DSH）用的项目运维插件：把仓库里的依赖、运行时和基础设施镜像版本摊开，对比上游最新版，按风险排好序，并让模型解读「升上去有什么好处、会踩什么坑」。
+给 DeepSeek Harness（DSH）用的项目技术罗盘：把仓库里的依赖、运行时和基础设施镜像版本摊开，对比上游最新版，按风险排好序，并让模型解读「升上去有什么好处、会踩什么坑」。
 
 不开新的构建流程、不联网写任何东西、不需要额外密钥：版本读你仓库的锁文件，最新版查公开接口，AI 走 DSH 已经配置好的模型。
 
@@ -21,7 +21,7 @@
    plugin_manager(action: "install_bundle", target: "/absolute/path/to/dsh-project-ops")
    ```
 
-3. 侧栏出现 **项目运维**，点进去就是技术栈雷达。
+3. 侧栏出现 **技术罗盘**，点进去就是技术栈雷达 + 热门榜。
 
 ## 第一次打开：手动选择项目
 
@@ -241,4 +241,4 @@ node --check scanner.js   # 语法检查；client.js / index.js / ai.js 同理
 
 ---
 
-**English** — A DeepSeek Harness plugin that scans a repository's lockfiles and manifests, compares installed versions against upstream latest (npm, crates.io, endoflife.date), ranks version gaps by risk with compact cards, and explains upgrade benefits and risks with the model already configured in DSH. Install by adding the local directory in Plugins, configure `roots`, run `node --test test/` for development. MIT licensed.
+**English** — Stack Compass: a DeepSeek Harness plugin that scans a repository's lockfiles and manifests, compares installed versions against upstream latest (npm, crates.io, endoflife.date), ranks version gaps by risk with compact cards, and explains upgrade benefits and risks with the model already configured in DSH. Install by adding the local directory in Plugins, configure `roots`, run `node --test test/` for development. MIT licensed.

@@ -3,7 +3,7 @@
 // 所有请求走同源接口，不读别的插件 DOM，不依赖宿主之外的东西。
 
 window.__ModuleLoader__.load({
-  id: 'dsh-project-ops',
+  id: 'dsh-stack-compass',
   factory(require) {
     const React = require('react');
     const h = React.createElement;
@@ -1170,7 +1170,7 @@ window.__ModuleLoader__.load({
           h('div', { className: 'po-brand' },
             h('span', { className: 'po-logo' }, h(Icon, { size: 17 })),
             h('div', null,
-              h('div', { className: 'po-title' }, '项目运维'),
+              h('div', { className: 'po-title' }, '技术罗盘'),
               h('div', { className: 'po-sub' },
                 currentProject ? currentProject.name + ' · ' + currentProject.path : '未确认项目'),
             ),
@@ -1213,7 +1213,7 @@ window.__ModuleLoader__.load({
       apply(ctx) {
         ctx.slots.inject('sidebar.panellist', () =>
           ctx.slots.register(
-            { name: 'sidebar.panellist', id: 'project-ops', order: 41, label: '项目运维' },
+            { name: 'sidebar.panellist', id: 'stack-compass', order: 41, label: '技术罗盘' },
             Icon,
           ),
         );
