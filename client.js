@@ -170,10 +170,25 @@ window.__ModuleLoader__.load({
 .po-browse .folder .mark { font-size:10px; color: var(--dsw-alias-label-secondary, #94a3b8); }
 .po-browse .foot { display:flex; gap:8px; justify-content:flex-end; margin-top:12px; }
 .po-over { width:min(680px,100%); max-height:86vh; overflow:auto; background: var(--dsw-alias-bg-layer-1, #111827); border:1px solid var(--dsw-alias-border-l2, rgba(148,163,184,.25)); border-radius:13px; padding:16px 18px; box-shadow:0 26px 64px rgba(0,0,0,.4); }
-.po-over .prio { border:1px solid var(--dsw-alias-border-l1, rgba(148,163,184,.18)); border-radius:9px; padding:9px 11px; margin-bottom:7px; }
-.po-over .prio .nm { font-weight:650; font-size:12.5px; }
-.po-over .prio .why { font-size:11.5px; margin-top:3px; }
-.po-over .prio .act { font-size:11.5px; margin-top:3px; color: var(--dsw-alias-label-secondary, #94a3b8); }
+.po-over .prio { border:1px solid var(--dsw-alias-border-l1, rgba(148,163,184,.18)); border-left:3px solid var(--dsw-alias-border-l1, rgba(148,163,184,.3)); border-radius:9px; padding:10px 12px; margin-bottom:9px; }
+.po-over .prio .nm { font-weight:700; font-size:13px; display:flex; align-items:center; gap:7px; }
+.po-over .prio .no { width:18px; height:18px; flex:0 0 18px; border-radius:50%; background: var(--dsw-alias-bg-layer-2, rgba(148,163,184,.12)); color: var(--dsw-alias-label-secondary, #94a3b8); font-size:11px; font-weight:700; display:inline-flex; align-items:center; justify-content:center; }
+.po-over .prio .row { display:flex; gap:7px; margin-top:7px; font-size:12px; line-height:1.6; }
+.po-over .prio .row .lb { flex:0 0 74px; text-align:center; font-size:10.5px; font-weight:650; padding:1px 7px; border-radius:5px; height:fit-content; white-space:nowrap; }
+.po-over .prio .row.benefit { border-left:2px solid #22c55e; padding-left:8px; }
+.po-over .prio .row.benefit .lb { color:#16a34a; background:rgba(34,197,94,.12); }
+.po-over .prio .row.risk { border-left:2px solid #f59e0b; padding-left:8px; }
+.po-over .prio .row.risk .lb { color:#d97706; background:rgba(245,158,11,.13); }
+.po-over .prio .row.action { border-left:2px solid #38bdf8; padding-left:8px; }
+.po-over .prio .row.action .lb { color:#0284c7; background:rgba(56,189,248,.13); }
+.po-lead { font-size:13px; line-height:1.8; color: var(--dsw-alias-label-primary, #f1f5f9); }
+.po-lead-box { border-left:3px solid var(--dsw-alias-brand-primary, #3b82f6); padding:9px 13px; border-radius:0 9px 9px 0; background: var(--dsw-alias-bg-layer-2, rgba(148,163,184,.06)); }
+.po-sec h4 { font-size:11.5px; margin:0 0 8px; color: var(--dsw-alias-label-secondary, #94a3b8); font-weight:650; letter-spacing:.5px; }
+.po-foot { border-top:1px dashed var(--dsw-alias-border-l1, rgba(148,163,184,.2)); margin-top:14px; padding-top:9px; font-size:10.5px; line-height:1.6; color: var(--dsw-alias-label-secondary, #94a3b8); }
+.po-over .po-sec { margin-top:18px; }
+.po-over .po-sec:first-child { margin-top:12px; }
+.po-over ul { margin:0; padding-left:17px; font-size:12px; line-height:1.7; }
+.po-over ul li { margin-bottom:5px; }
 .po-preview { margin-top:12px; border:1px solid var(--dsw-alias-border-l1, rgba(148,163,184,.22)); border-radius:10px; padding:12px 13px; background: var(--dsw-alias-bg-layer-2, rgba(148,163,184,.05)); }
 .po-preview .row { display:flex; justify-content:space-between; gap:12px; font-size:12px; padding:3px 0; }
 .po-preview .row .k { color: var(--dsw-alias-label-secondary, #94a3b8); white-space:nowrap; }
@@ -469,26 +484,31 @@ window.__ModuleLoader__.load({
           state.status === 'loading' ? h('div', { className: 'po-loading' }, '正在让模型通读组件清单与版本差距，通常 15–40 秒。') : null,
           state.status === 'error' ? h('div', { className: 'po-alert', style: { marginTop: 10 } }, state.error) : null,
           data ? h('div', null,
-            h('div', { className: 'po-sec' }, h('h4', null, '总评'), h('div', { style: { fontSize: 12.5, lineHeight: 1.7 } }, data.verdict)),
+            h('div', { className: 'po-sec' },
+              h('h4', null, '先说结论'),
+              h('div', { className: 'po-lead-box po-lead' }, data.verdict),
+            ),
             data.priorities && data.priorities.length
               ? h('div', { className: 'po-sec' },
-                  h('h4', null, '优先处理'),
+                  h('h4', null, '先做这几件事（按顺序）'),
                   ...data.priorities.map((item, index) => h('div', { key: 'p' + index, className: 'prio' },
-                    h('div', { className: 'nm' }, (index + 1) + '. ' + item.name),
-                    item.benefit ? h('div', { className: 'why' }, '升了能得到：' + item.benefit) : null,
-                    item.risk ? h('div', { className: 'why' }, '风险：' + item.risk) : null,
-                    item.action ? h('div', { className: 'act' }, '第一步：' + item.action) : null,
+                    h('div', { className: 'nm' }, h('span', { className: 'no' }, String(index + 1)), item.name),
+                    item.benefit ? h('div', { className: 'row benefit' }, h('span', { className: 'lb' }, '升了能得到'), h('span', null, item.benefit)) : null,
+                    item.risk ? h('div', { className: 'row risk' }, h('span', { className: 'lb' }, '要小心什么'), h('span', null, item.risk)) : null,
+                    item.action ? h('div', { className: 'row action' }, h('span', { className: 'lb' }, '第一步'), h('span', null, item.action)) : null,
                   )),
                 )
               : null,
             data.patterns && data.patterns.length
-              ? h('div', { className: 'po-sec' }, h('h4', null, '共性发现'), h('ul', null, ...data.patterns.map((line, i) => h('li', { key: 'pa' + i }, line))))
+              ? h('div', { className: 'po-sec' }, h('h4', null, '顺带发现的规律'), h('ul', null, ...data.patterns.map((line, i) => h('li', { key: 'pa' + i }, line))))
               : null,
             data.leaveAlone && data.leaveAlone.length
-              ? h('div', { className: 'po-sec' }, h('h4', null, '可以先不动'), h('ul', null, ...data.leaveAlone.map((line, i) => h('li', { key: 'la' + i }, line))))
+              ? h('div', { className: 'po-sec' }, h('h4', null, '可以先放着'), h('ul', null, ...data.leaveAlone.map((line, i) => h('li', { key: 'la' + i }, line))))
               : null,
-            data.note ? h('div', { className: 'po-note' }, '说明：' + data.note) : null,
-            h('div', { className: 'po-note' }, 'AI 分析是基于组件事实的模型观点，不是发布说明；具体版本行为仍以官方 CHANGELOG 和测试结果为准。'),
+            h('div', { className: 'po-foot' },
+              data.note ? h('div', null, '补充：' + data.note) : null,
+              h('div', null, '以上是模型观点，不是发布说明；升不升、怎么升，以官方 CHANGELOG 和你自己的测试为准。'),
+            ),
           ) : null,
         ),
       );
@@ -816,16 +836,24 @@ window.__ModuleLoader__.load({
           state.status === 'loading' ? h('div', { className: 'po-loading' }, '正在结合你的技术栈与今日榜单做推荐，通常 15–40 秒。') : null,
           state.status === 'error' ? h('div', { className: 'po-alert', style: { marginTop: 10 } }, state.error) : null,
           data ? h('div', null,
-            data.verdict ? h('div', { className: 'po-sec' }, h('h4', null, '整体判断'), h('div', { style: { fontSize: 12.5, lineHeight: 1.7 } }, data.verdict)) : null,
+            data.verdict ? h('div', { className: 'po-sec' },
+              h('h4', null, '先说结论'),
+              h('div', { className: 'po-lead-box po-lead' }, data.verdict),
+            ) : null,
             ...data.recommendations.map((item, index) => h('div', { key: item.repo, className: 'prio' },
-              h('div', { className: 'nm' }, (index + 1) + '. ' + item.repo),
-              item.why ? h('div', { className: 'why' }, item.why) : null,
-              item.evidence ? h('div', { className: 'act' }, '证据：' + item.evidence) : null,
-              item.risk ? h('div', { className: 'act' }, '风险：' + item.risk) : null,
-              item.action ? h('div', { className: 'act' }, '第一步：' + item.action) : null,
+              h('div', { className: 'nm' },
+                h('span', { className: 'no' }, String(index + 1)),
+                h('a', { href: 'https://github.com/' + item.repo, target: '_blank', rel: 'noreferrer', style: { color: 'inherit', textDecoration: 'none' } }, item.repo),
+              ),
+              item.why ? h('div', { className: 'row benefit' }, h('span', { className: 'lb' }, '为什么用得上'), h('span', null, item.why)) : null,
+              item.evidence ? h('div', { className: 'row' }, h('span', { className: 'lb' }, '榜单证据'), h('span', null, item.evidence)) : null,
+              item.risk ? h('div', { className: 'row risk' }, h('span', { className: 'lb' }, '要小心什么'), h('span', null, item.risk)) : null,
+              item.action ? h('div', { className: 'row action' }, h('span', { className: 'lb' }, '第一步'), h('span', null, item.action)) : null,
             )),
-            data.note ? h('div', { className: 'po-note' }, '说明：' + data.note) : null,
-            h('div', { className: 'po-note' }, '推荐只从当日榜单里选，数字来自榜单快照；是否采用仍要自己评估。'),
+            h('div', { className: 'po-foot' },
+              data.note ? h('div', null, '补充：' + data.note) : null,
+              h('div', null, '只从当日榜单里选，数字来自榜单快照；README 缺失或被截断会在补充里说明。采用与否自己拍板。'),
+            ),
           ) : null,
         ),
       );
@@ -1122,7 +1150,7 @@ window.__ModuleLoader__.load({
                 h('div', { className: 'po-stat' }, h('div', { className: 'k', style: { color: RISK.high.color } }, '需优先升级'), h('div', { className: 'n', style: { color: RISK.high.color } }, nf(summary.high || 0)), h('div', { className: 't' }, '跨大版本或已 EOL')),
                 h('div', { className: 'po-stat' }, h('div', { className: 'k', style: { color: RISK.medium.color } }, '建议排期'), h('div', { className: 'n', style: { color: RISK.medium.color } }, nf(summary.medium || 0)), h('div', { className: 't' }, '多个小版本落后')),
                 h('div', { className: 'po-stat' }, h('div', { className: 'k', style: { color: RISK.ok.color } }, '已是最新'), h('div', { className: 'n', style: { color: RISK.ok.color } }, nf(summary.ok || 0)), h('div', { className: 't' }, '含 ' + nf(summary.types || 0) + ' 个类型定义')),
-                h('div', { className: 'po-stat' }, h('div', { className: 'k' }, '平均风险分'), h('div', { className: 'n' }, nf(summary.averageScore || 0)), h('div', { className: 't' }, '越低越健康')),
+                h('div', { className: 'po-stat' }, h('div', { className: 'k' }, '整体落后程度'), h('div', { className: 'n' }, nf(summary.averageScore || 0)), h('div', { className: 't' }, '0 最好，越低越省心')),
               ),
               data.errors && data.errors.length ? h('div', { className: 'po-alert' }, '读取告警：' + data.errors.join('；')) : null,
               h('div', { className: 'po-toolbar' },
@@ -1146,7 +1174,7 @@ window.__ModuleLoader__.load({
                 h('span', { className: 'po-sub' }, '显示 ' + nf(rows.length) + ' / ' + nf(components.length)),
                 h('button', { className: 'po-btn', onClick: () => switchDensity(density === 'compact' ? 'comfy' : 'compact') }, density === 'compact' ? '舒适视图' : '紧凑视图'),
                 h('button', { className: 'po-btn primary', onClick: () => setOverviewOpen(true) }, 'AI 分析现状'),
-                h('button', { className: 'po-btn', disabled: refreshing || state.loading, onClick: refresh }, refreshing ? '重新比对中…' : '重新比对上游'),
+                h('button', { className: 'po-btn', disabled: refreshing || state.loading, onClick: refresh }, refreshing ? '检查中…' : '重新检查更新'),
               ),
               h('div', { className: 'po-chips' },
                 h('button', { className: 'po-chip' + (risk === 'all' ? ' active' : ''), onClick: () => setRisk('all') }, '全部 ', h('span', { className: 'c' }, nf(counts.all))),
