@@ -997,16 +997,23 @@ window.__ModuleLoader__.load({
               h('span', { className: 'po-logo' }, h(Icon, { size: 17 })),
               h('div', null, h('div', { className: 'po-title' }, '技术栈雷达'), h('div', { className: 'po-sub' }, '先选项目，不会自动扫描')),
             ),
+            h('div', { className: 'po-nav' },
+              h('button', { className: 'po-chip' + (view === 'radar' ? ' active' : ''), onClick: () => setView('radar') }, '技术栈雷达'),
+              h('button', { className: 'po-chip' + (view === 'trending' ? ' active' : ''), onClick: () => setView('trending') }, '热门榜'),
+            ),
           ),
           h('main', { className: 'po-main' },
-            h('div', { className: 'po-wrap' },
-              h(Picker, {
-                suggestions: project.suggestions,
-                canCancel: !!project.data,
-                onCancel: () => setPhase('report'),
-                onDone: onProjectConfirmed,
-              }),
-            ),
+            view === 'trending'
+              ? h('div', { className: 'po-wrap' }, h(TrendingView, { hasProject: !!project.data }))
+              : h('div', { className: 'po-wrap' },
+                h(Picker, {
+                  suggestions: project.suggestions,
+                  canCancel: !!project.data,
+                  onCancel: () => setPhase('report'),
+                  onDone: onProjectConfirmed,
+                }),
+                h('div', { className: 'po-note' }, '还没确认项目时也可以先看「热门榜」；技术栈扫描和 AI 推荐需要先在左边选好项目。'),
+              ),
           ),
         );
       }
