@@ -39,6 +39,9 @@ test('interpretOverview 解析模型 JSON 并规范优先项', async () => {
   assert.equal(result.model.model, 'm');
   assert.equal(capture.length, 1);
   assert.match(capture[0].system, /只输出严格 JSON/);
+  assert.match(capture[0].system, /说人话/);
+  assert.match(capture[0].system, /benefit/);
+  assert.match(capture[0].system, /risk/);
 });
 
 test('interpretOverview 在模型缺 verdict 时报错而不是返回空壳', async () => {

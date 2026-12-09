@@ -475,16 +475,17 @@ window.__ModuleLoader__.load({
                   h('h4', null, '优先处理'),
                   ...data.priorities.map((item, index) => h('div', { key: 'p' + index, className: 'prio' },
                     h('div', { className: 'nm' }, (index + 1) + '. ' + item.name),
-                    item.why ? h('div', { className: 'why' }, item.why) : null,
-                    item.action ? h('div', { className: 'act' }, '→ ' + item.action) : null,
+                    item.benefit ? h('div', { className: 'why' }, '升了能得到：' + item.benefit) : null,
+                    item.risk ? h('div', { className: 'why' }, '风险：' + item.risk) : null,
+                    item.action ? h('div', { className: 'act' }, '第一步：' + item.action) : null,
                   )),
                 )
               : null,
             data.patterns && data.patterns.length
-              ? h('div', { className: 'po-sec' }, h('h4', null, '跨组件观察'), h('ul', null, ...data.patterns.map((line, i) => h('li', { key: 'pa' + i }, line))))
+              ? h('div', { className: 'po-sec' }, h('h4', null, '共性发现'), h('ul', null, ...data.patterns.map((line, i) => h('li', { key: 'pa' + i }, line))))
               : null,
             data.leaveAlone && data.leaveAlone.length
-              ? h('div', { className: 'po-sec' }, h('h4', null, '可以暂缓'), h('ul', null, ...data.leaveAlone.map((line, i) => h('li', { key: 'la' + i }, line))))
+              ? h('div', { className: 'po-sec' }, h('h4', null, '可以先不动'), h('ul', null, ...data.leaveAlone.map((line, i) => h('li', { key: 'la' + i }, line))))
               : null,
             data.note ? h('div', { className: 'po-note' }, '说明：' + data.note) : null,
             h('div', { className: 'po-note' }, 'AI 分析是基于组件事实的模型观点，不是发布说明；具体版本行为仍以官方 CHANGELOG 和测试结果为准。'),

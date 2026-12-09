@@ -14,7 +14,7 @@
 
 import path from 'node:path';
 import process from 'node:process';
-import { createLatestCache, scanRoots } from './scanner.js';
+import { createLatestCache, findUsageEvidence, scanRoots } from './scanner.js';
 import { interpretComponent, interpretOverview, llmAvailable, overviewFacts, recommendFacts, recommendTech } from './ai.js';
 import { getBonfyArchive, getHistory, getTrending, getWeeklyTrending, listBonfyDates, listWeeklyKeys, readSnapshot } from './trending.js';
 import { browseDirectories, clearState, confirmProject, parseRepoUrl, prepareProject, readState } from './project.js';
@@ -227,6 +227,25 @@ export function apply(ctx, config) {
         }
         try {
           const report = await scanRoots({ roots: [state.project.path], cache: latestCache, stack: await currentStack() });
+          // 给重点组件补"在本项目哪里在用"的证据，让总览能说人话
+          const top = report.components
+            .slice()
+            .sort((a, b) => b.score - a.score)
+            .slice(0, 5)
+            .filter((c) => (c.ecosystem === 'npm' || c.ecosystem === 'cargo') && typeof c.manifest === 'string');
+          for (const component of top) {
+            try {
+              const usage = await findUsageEvidence({
+                root: state.project.path,
+                projectDir: path.posix.dirname(component.manifest.replace(/\\/g, '/')) || '.',
+                name: component.name,
+                ecosystem: component.ecosystem,
+              });
+              component.usage = usage.hits;
+            } catch {
+              component.usage = [];
+            }
+          }
           const facts = overviewFacts({ ...report, project: state.project });
           const result = await interpretOverview(ctx, config, facts);
           sendJson(res, 200, result);

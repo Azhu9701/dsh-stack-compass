@@ -285,13 +285,18 @@ async function evidenceOf(component, stack) {
 // ---------- 全栈一次性分析：一键掌握技术栈现状 ----------
 
 const OVERVIEW_SYSTEM_PROMPT = [
-  '你是技术负责人，对一个项目的技术栈做一次性体检。',
-  '你拿到的是事实：项目信息、组件总数与风险分布、按服务的分布、风险分最高的组件清单（当前/最新版本、差距、依赖类型、被引用数）、已停止支持的分支。',
-  '必须基于这些事实回答，不许编造版本号、发布日期或未给出的变更细节。',
-  'verdict 要直接说清现状（多少组件要动、最重的风险是什么、值不值得现在升）。',
-  'priorities 是 2-5 个最该先动的组件，每条要写清为什么先动它（差距幅度、EOL、被引用面、服务关键度）和第一该做什么。',
-  'patterns 写跨组件的观察（比如"同一服务的依赖普遍落后 N 个小版本""类型定义与运行时脱节"）；leaveAlone 写明确可以暂缓的部分和理由。',
-  '只输出严格 JSON：{"verdict":"2-3 句","priorities":[{"name":"…","why":"…","action":"…"}],"patterns":["…"],"leaveAlone":["…"],"note":"不确定或没核对的地方"}',
+  '你是技术负责人，向一位不写代码、但要为升级拍板的项目主人汇报。',
+  '你拿到的是事实：各组件的当前/最新版本、落后幅度、风险分、所属服务、被引用数，以及重点组件的官方简介和在本项目源码里的使用位置。',
+  '全程说人话，硬性要求：',
+  '- 禁止把内部术语当结论：不要出现 "prod"、"medium"、"0.x 跨小版本"、"风险分 90" 这类字眼；要翻译成白话，比如"生产环境在用""落后挺多但不算急""落后挺多且可能不兼容"。数字最多当辅助。',
+  '- 每个建议升级的东西，必须回答两件事：',
+  '  1) benefit：升上去能得到什么实际好处——结合该组件的官方简介和它在本项目里的用途（比如"这是管登录签名的，新版本主要修了 XX 类问题"）；如果这次升级主要是跟版本、没有明显新能力，就直说，不许编。',
+  '  2) risk：不升或升坏了会在哪里出问题——落到具体服务/页面/链路（比如"它在登录和资料表单里做校验，升坏了登录就挂"）。事实里没有的细节（CVE、changelog 内容）不要编。',
+  '- verdict：先给结论再给理由，2-3 句白话，比如"总体不用慌，真正要动手的就 4 件事，其他可以等"。',
+  '- priorities 2-5 条，按"先做哪个"排序；action 是第一步该干什么（一句话、可执行）。',
+  '- patterns/leaveAlone 各 2-4 条白话短句，不复述字段名和数字表格。',
+  '- note：说清这次分析的覆盖范围（只细看了重点组件，其余只给了数字）和没核对的东西。',
+  '只输出严格 JSON：{"verdict":"…","priorities":[{"name":"…","benefit":"…","risk":"…","action":"…"}],"patterns":["…"],"leaveAlone":["…"],"note":"…"}',
 ].join('\n');
 
 export function overviewFacts(report) {
@@ -322,6 +327,8 @@ export function overviewFacts(report) {
       depType: c.depType,
       dependents: c.dependents || 0,
       eol: !!c.eol,
+      officialSummary: typeof c.pkgSummary === 'string' ? c.pkgSummary.slice(0, 200) : null,
+      usedIn: Array.isArray(c.usage) ? c.usage.map((hit) => hit.file).slice(0, 3) : [],
     })),
     eolBranches: components.filter((c) => c.eol).map((c) => c.name),
   };
@@ -338,7 +345,7 @@ const overviewCache = new Map();
 
 export async function interpretOverview(ctx, config, facts) {
   if (!facts || !facts.summary) throw new Error('缺少技术栈事实');
-  const key = 'v1:' + facts.checkedAt + ':' + (facts.project ? facts.project.path : '') + ':' + facts.summary.total;
+  const key = 'v2:' + facts.checkedAt + ':' + (facts.project ? facts.project.path : '') + ':' + facts.summary.total;
   const hit = overviewCache.get(key);
   if (hit) return { ...hit, cached: true };
 
@@ -367,10 +374,11 @@ export async function interpretOverview(ctx, config, facts) {
         .filter((item) => item && typeof item === 'object')
         .map((item) => ({
           name: typeof item.name === 'string' ? item.name.trim() : '',
-          why: typeof item.why === 'string' ? item.why.trim() : '',
-          action: typeof item.action === 'string' ? item.action.trim() : '',
+          benefit: typeof (item.benefit || item.why) === 'string' ? (item.benefit || item.why).trim().slice(0, 400) : '',
+          risk: typeof item.risk === 'string' ? item.risk.trim().slice(0, 300) : '',
+          action: typeof item.action === 'string' ? item.action.trim().slice(0, 300) : '',
         }))
-        .filter((item) => item.name !== '')
+        .filter((item) => item.name !== '' && (item.benefit || item.risk))
         .slice(0, 5)
     : [];
 
