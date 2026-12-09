@@ -1,6 +1,6 @@
 {
   "name": "dsh-stack-compass",
-  "version": "1.5.1",
+  "version": "1.5.2",
   "description": "技术罗盘：项目技术栈版本雷达 + GitHub 热门榜 + AI 升级建议与先进技术推荐（DSH 插件）",
   "license": "MIT",
   "type": "module",
@@ -41,7 +41,9 @@
     "icon.svg",
     "README.md",
     "CONTRIBUTING.md",
-    "LICENSE"
+    "LICENSE",
+    "extensions/stack-compass",
+    "assets/sponsors"
   ],
   "scripts": {
     "test": "node --test test/",
