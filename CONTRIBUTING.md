@@ -5,7 +5,7 @@
 ## 开发环境
 
 - Node.js ≥ 20，无需构建工具；插件是纯 ESM。
-- 安装到本地 DSH 后，改 `client.js` 用侧栏刷新（unlag）热重载，改 `index.js` / `scanner.js` 需要重载插件宿主。
+- 安装到本地 DSH 后，改 `client.js` 可热重载前端；改 `index.js` / `scanner.js`、`ai.js` 需要重新加载插件（或用 DSH 自带的重启/刷新方式）。
 
 ```bash
 node --check index.js && node --check scanner.js && node --check ai.js && node --check client.js
