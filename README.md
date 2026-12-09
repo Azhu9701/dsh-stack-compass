@@ -63,6 +63,51 @@
 
 - `roots`：**只作为选择页的建议项**（点一下填进输入框），不再自动扫描；想省事可以先在这里列几个常用仓库。
 - `allowedHosts`（可选）：额外允许的 https 仓库站点，例如 `['git.example.com']`。
+- `stack`（可选）：技术栈知识，见下一节。不填就用内置默认（npm / Cargo / compose / 工具链）。
+
+### 技术栈知识从配置读，不写死在代码里
+
+要扫哪些生态、清单和锁文件叫什么、镜像对应哪个上游产品、探测哪些工具链文件、扫描多深、跳过哪些目录，都可以覆盖；环境变量 `PROJECT_OPS_STACK_CONFIG`（JSON）优先级最高，适合 CI：
+
+```yaml
+- id: project-ops
+  config:
+    roots: ['/Users/you/code/app']
+    stack:
+      ecosystems: ['npm', 'cargo']
+      manifests:
+        npm: package.json
+        cargo: Cargo.toml
+      lockfiles:
+        npm: [bun.lock, package-lock.json]
+        cargo: [Cargo.lock]
+      scan:
+        depth: 3
+        skipDirs: [node_modules, .git, dist, build, target]
+      infra:
+        enabled: true
+        composeFiles: [docker-compose.yml, compose.yml]
+        products:
+          postgres: postgresql
+          redis: redis
+          your-db: your-product-slug   # endoflife.date 的 slug
+      toolchains:
+        bun: true
+        node: true
+        nvmrc: true
+        rust: true
+      usage:
+        exts:
+          npm: ['.ts', '.tsx', '.js', '.jsx']
+          cargo: ['.rs']
+```
+
+```bash
+# 临时关掉基础设施与工具链探测（CI 里只比对依赖）
+PROJECT_OPS_STACK_CONFIG='{"infra":{"enabled":false},"toolchains":{"rust":false}}'   node examples/scan-cli.mjs /path/to/repo --offline
+```
+
+命令行的 `--offline` 与配置无关：只读本地清单和锁文件，不访问上游。
 - `ai`（可选）：固定 AI 解读使用的模型，例如 `{ provider: "deepseek", model: "deepseek-chat" }`；不填就用 DSH 当前默认模型，或第一个可用模型。
 
 多个仓库：

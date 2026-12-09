@@ -17,6 +17,7 @@ import process from 'node:process';
 import { createLatestCache, scanRoots } from './scanner.js';
 import { interpretComponent, interpretOverview, llmAvailable, overviewFacts } from './ai.js';
 import { browseDirectories, clearState, confirmProject, parseRepoUrl, prepareProject, readState } from './project.js';
+import { stackFromConfig } from './stack-config.js';
 
 export const inject = ['webServer'];
 
@@ -70,6 +71,7 @@ function suggestionsOf(config) {
 }
 
 export function apply(ctx, config) {
+  const stack = stackFromConfig(config);
   ctx.effect(() =>
     ctx.webServer.register({
       kind: 'exact',
@@ -174,7 +176,7 @@ export function apply(ctx, config) {
           return;
         }
         try {
-          const report = await scanRoots({ roots: [state.project.path], cache: latestCache });
+          const report = await scanRoots({ roots: [state.project.path], cache: latestCache, stack });
           const facts = overviewFacts({ ...report, project: state.project });
           const result = await interpretOverview(ctx, config, facts);
           sendJson(res, 200, result);
@@ -207,7 +209,7 @@ export function apply(ctx, config) {
           force = false;
         }
         try {
-          const report = await scanRoots({ roots: [state.project.path], force, cache: latestCache });
+          const report = await scanRoots({ roots: [state.project.path], force, cache: latestCache, stack });
           sendJson(res, 200, {
             ...report,
             project: state.project,

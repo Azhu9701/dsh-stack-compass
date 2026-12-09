@@ -17,3 +17,23 @@
     ai:
       provider: deepseek
       model: deepseek-chat
+
+# 4) 技术栈知识也走配置：生态、清单/锁文件名、镜像映射、工具链探测、扫描深度
+- id: project-ops
+  config:
+    roots: ['/Users/you/code/app']
+    stack:
+      ecosystems: ['npm', 'cargo']
+      scan:
+        depth: 3
+        skipDirs: [node_modules, .git, dist, build, target]
+      infra:
+        enabled: true
+        products:
+          redis: redis
+          your-db: your-endoflife-product-slug
+      toolchains:
+        bun: true
+        node: true
+        rust: true
+# 环境变量 PROJECT_OPS_STACK_CONFIG='{"infra":{"enabled":false}}' 优先级最高

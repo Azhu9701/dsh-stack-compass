@@ -9,6 +9,7 @@
 
 import { readFile, readdir, stat } from 'node:fs/promises';
 import path from 'node:path';
+import { DEFAULT_STACK_CONFIG, resolveStackConfig, stackFromConfig } from './stack-config.js';
 
 const FETCH_TIMEOUT_MS = 8000;
 const UA = 'dsh-project-ops/1.0 (+https://github.com/aiman-world/dsh-project-ops)';
@@ -161,13 +162,7 @@ function versionFromTag(tag) {
 
 // ---------- 目录发现 ----------
 
-const SKIP_DIRS = new Set([
-  'node_modules', '.git', 'dist', 'build', 'target', 'output', 'vendor',
-  '.venv', 'venv', 'coverage', '.jj', 'migrations-applied-archive', '__pycache__',
-]);
-const SCAN_DEPTH = 3;
-
-async function listDirs(dir) {
+async function listDirs(dir, skipSet) {
   let entries;
   try {
     entries = await readdir(dir, { withFileTypes: true });
@@ -176,34 +171,33 @@ async function listDirs(dir) {
   }
   const dirs = [];
   for (const entry of entries) {
-    if (!entry.isDirectory() || SKIP_DIRS.has(entry.name) || entry.name.startsWith('.')) continue;
+    if (!entry.isDirectory() || skipSet.has(entry.name) || entry.name.startsWith('.')) continue;
     dirs.push(path.join(dir, entry.name));
   }
   return dirs;
 }
 
-export async function discoverCargoProjects(root) {
+export async function discoverProjects(root, stack, kind) {
   const found = [];
+  const manifestName = stack.manifests[kind];
+  if (!manifestName) return found;
+  const skipSet = new Set(stack.scan.skipDirs);
   const queue = [{ dir: root, depth: 0 }];
   while (queue.length) {
     const { dir, depth } = queue.shift();
-    if (await exists(path.join(dir, 'Cargo.toml'))) found.push(dir);
-    if (depth >= SCAN_DEPTH) continue;
-    for (const child of await listDirs(dir)) queue.push({ dir: child, depth: depth + 1 });
+    if (await exists(path.join(dir, manifestName))) found.push(dir);
+    if (depth >= stack.scan.depth) continue;
+    for (const child of await listDirs(dir, skipSet)) queue.push({ dir: child, depth: depth + 1 });
   }
   return found;
 }
 
-export async function discoverNpmProjects(root) {
-  const found = [];
-  const queue = [{ dir: root, depth: 0 }];
-  while (queue.length) {
-    const { dir, depth } = queue.shift();
-    if (await exists(path.join(dir, 'package.json'))) found.push(dir);
-    if (depth >= SCAN_DEPTH) continue;
-    for (const child of await listDirs(dir)) queue.push({ dir: child, depth: depth + 1 });
-  }
-  return found;
+export function discoverNpmProjects(root, stack) {
+  return discoverProjects(root, stack, 'npm');
+}
+
+export function discoverCargoProjects(root, stack) {
+  return discoverProjects(root, stack, 'cargo');
 }
 
 async function exists(file) {
@@ -217,7 +211,7 @@ async function exists(file) {
 
 // ---------- npm 项目 ----------
 
-async function loadNpmProject(root, projectDir) {
+async function loadNpmProject(root, projectDir, stack) {
   let manifest;
   try {
     manifest = await readJson(path.join(projectDir, 'package.json'));
@@ -232,51 +226,41 @@ async function loadNpmProject(root, projectDir) {
   const dependents = new Map();
   let lockKind = null;
 
-  const bunRaw = await tryRead(path.join(projectDir, 'bun.lock'));
-  if (bunRaw) {
-    lockKind = 'bun.lock';
+  for (const lockName of stack.lockfiles.npm) {
+    const raw = await tryRead(path.join(projectDir, lockName));
+    if (!raw) continue;
+    const bunStyle = lockName.endsWith('.lock');
     try {
-      const lock = JSON.parse(stripTrailingCommas(bunRaw));
+      const lock = JSON.parse(bunStyle ? stripTrailingCommas(raw) : raw);
       const packages = lock.packages && typeof lock.packages === 'object' ? lock.packages : {};
-      for (const entry of Object.values(packages)) {
-        if (!Array.isArray(entry) || typeof entry[0] !== 'string') continue;
-        const spec = entry[0];
-        const at = spec.lastIndexOf('@');
-        if (at <= 0) continue;
-        const name = spec.slice(0, at);
-        const version = spec.slice(at + 1);
+      for (const [key, value] of Object.entries(packages)) {
+        let name = null;
+        let version = null;
+        let meta = {};
+        if (bunStyle) {
+          if (!Array.isArray(value) || typeof value[0] !== 'string') continue;
+          const spec = value[0];
+          const at = spec.lastIndexOf('@');
+          if (at <= 0) continue;
+          name = spec.slice(0, at);
+          version = spec.slice(at + 1);
+          meta = value[2] && typeof value[2] === 'object' ? value[2] : {};
+        } else {
+          name = key.replace(/^node_modules\//, '').replace(/\/node_modules\/.*$/, '');
+          version = value && typeof value.version === 'string' ? value.version : null;
+          meta = value && typeof value === 'object' ? value : {};
+          if (!name || !version) continue;
+        }
         if (!versions.has(name)) versions.set(name, []);
         versions.get(name).push(version);
-        const meta = entry[2] && typeof entry[2] === 'object' ? entry[2] : {};
         for (const dep of Object.keys(Object.assign({}, meta.dependencies, meta.optionalDependencies))) {
           dependents.set(dep, (dependents.get(dep) || 0) + 1);
         }
       }
+      lockKind = lockName;
+      break;
     } catch {
-      lockKind = null;
-    }
-  }
-
-  if (!lockKind) {
-    const pkgLockRaw = await tryRead(path.join(projectDir, 'package-lock.json'));
-    if (pkgLockRaw) {
-      lockKind = 'package-lock.json';
-      try {
-        const lock = JSON.parse(pkgLockRaw);
-        const packages = lock.packages && typeof lock.packages === 'object' ? lock.packages : {};
-        for (const [key, meta] of Object.entries(packages)) {
-          const name = key.replace(/^node_modules\//, '').replace(/\/node_modules\/.*$/, '');
-          const version = meta && typeof meta.version === 'string' ? meta.version : null;
-          if (!name || !version) continue;
-          if (!versions.has(name)) versions.set(name, []);
-          versions.get(name).push(version);
-          for (const dep of Object.keys(Object.assign({}, meta.dependencies, meta.optionalDependencies))) {
-            dependents.set(dep, (dependents.get(dep) || 0) + 1);
-          }
-        }
-      } catch {
-        lockKind = null;
-      }
+      continue;
     }
   }
 
@@ -365,7 +349,7 @@ export function parseCargoToml(text) {
   return deps;
 }
 
-async function loadCargoProject(root, projectDir) {
+async function loadCargoProject(root, projectDir, stack) {
   const manifestText = await tryRead(path.join(projectDir, 'Cargo.toml'));
   if (!manifestText) return null;
   const rel = path.relative(root, projectDir) || '.';
@@ -374,9 +358,10 @@ async function loadCargoProject(root, projectDir) {
   const versions = new Map();
   const dependents = new Map();
   let lockKind = null;
-  const lock = await tryRead(path.join(projectDir, 'Cargo.lock'));
+  const cargoLockName = Array.isArray(stack.lockfiles.cargo) ? stack.lockfiles.cargo[0] : null;
+  const lock = cargoLockName ? await tryRead(path.join(projectDir, cargoLockName)) : null;
   if (lock) {
-    lockKind = 'Cargo.lock';
+    lockKind = cargoLockName;
     for (const block of lock.split('[[package]]')) {
       const name = block.match(/^name\s*=\s*"([^"]+)"/m);
       const version = block.match(/^version\s*=\s*"([^"]+)"/m);
@@ -412,10 +397,14 @@ async function loadCargoProject(root, projectDir) {
 
 // ---------- 基础设施镜像与工具链 ----------
 
-async function loadComposeImages(root) {
+async function loadComposeImages(root, stack) {
   const images = new Map();
-  for (const dir of [root, ...(await listDirs(root))]) {
-    for (const name of ['docker-compose.yml', 'docker-compose.yaml', 'compose.yml']) {
+  const skipSet = new Set(stack.scan.skipDirs);
+  const composeFiles = Array.isArray(stack.infra.composeFiles) && stack.infra.composeFiles.length
+    ? stack.infra.composeFiles
+    : DEFAULT_STACK_CONFIG.infra.composeFiles;
+  for (const dir of [root, ...(await listDirs(root, skipSet))]) {
+    for (const name of composeFiles) {
       const text = await tryRead(path.join(dir, name));
       if (!text) continue;
       const rel = path.relative(root, dir) || '.';
@@ -436,7 +425,7 @@ async function loadComposeImages(root) {
   return images;
 }
 
-async function loadToolchain(root, manifest) {
+async function loadToolchain(root, stack) {
   const out = [];
   const rootManifestRaw = await tryRead(path.join(root, 'package.json'));
   let rootManifest = null;
@@ -447,7 +436,8 @@ async function loadToolchain(root, manifest) {
       rootManifest = null;
     }
   }
-  const bunPin = rootManifest && typeof rootManifest.packageManager === 'string'
+  const flags = stack.toolchains || DEFAULT_STACK_CONFIG.toolchains;
+  const bunPin = flags.bun && rootManifest && typeof rootManifest.packageManager === 'string'
     ? (rootManifest.packageManager.match(/^bun@(.+)$/) || [])[1]
     : null;
   if (bunPin) {
@@ -457,7 +447,7 @@ async function loadToolchain(root, manifest) {
       installed: bunPin, range: 'bun@' + bunPin, dependents: 0,
     });
   }
-  const nodeMin = rootManifest && rootManifest.engines && rootManifest.engines.node ? String(rootManifest.engines.node) : null;
+  const nodeMin = flags.node && rootManifest && rootManifest.engines && rootManifest.engines.node ? String(rootManifest.engines.node) : null;
   if (nodeMin) {
     out.push({
       ecosystem: 'toolchain', name: 'node（engines 下限）', service: `${rootNameOf(root)} · 工具链`,
@@ -465,7 +455,8 @@ async function loadToolchain(root, manifest) {
       installed: nodeMin, range: nodeMin, dependents: 0,
     });
   }
-  const nvmrc = manifest.nvmrc ? String(manifest.nvmrc).trim() : '';
+  const nvmrcRaw = flags.nvmrc ? await tryRead(path.join(root, '.nvmrc')) : null;
+  const nvmrc = nvmrcRaw ? String(nvmrcRaw).trim() : '';
   if (nvmrc && !nodeMin) {
     out.push({
       ecosystem: 'toolchain', name: 'node（.nvmrc）', service: `${rootNameOf(root)} · 工具链`,
@@ -473,7 +464,7 @@ async function loadToolchain(root, manifest) {
       installed: nvmrc.replace(/^v/, ''), range: nvmrc, dependents: 0,
     });
   }
-  const rustText = await tryRead(path.join(root, 'rust-toolchain.toml'));
+  const rustText = flags.rust ? await tryRead(path.join(root, 'rust-toolchain.toml')) : null;
   if (rustText) {
     const channel = rustText.match(/channel\s*=\s*"([^"]+)"/);
     if (channel) {
@@ -489,10 +480,6 @@ async function loadToolchain(root, manifest) {
 
 // ---------- 用途证据：在项目源码里找真实引用 ----------
 
-const USAGE_EXTS = {
-  npm: ['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.mts', '.cts', '.vue', '.svelte'],
-  cargo: ['.rs'],
-};
 const USAGE_MAX_FILES = 2500;
 const USAGE_MAX_HITS = 3;
 const USAGE_SCAN_HITS = 6;
@@ -504,7 +491,9 @@ function escapeRegExp(text) {
 
 export async function findUsageEvidence(options) {
   const { root, projectDir, name, ecosystem } = options || {};
-  const exts = USAGE_EXTS[ecosystem];
+  const exts = (options && Array.isArray(options.exts))
+    ? options.exts
+    : (DEFAULT_STACK_CONFIG.usage.exts[ecosystem] || null);
   if (!exts || typeof name !== 'string' || name === '') return { hits: [], scanned: 0 };
   const base = path.resolve(root, projectDir && projectDir !== '.' ? projectDir : '');
   const matcher = ecosystem === 'cargo'
@@ -527,7 +516,7 @@ export async function findUsageEvidence(options) {
       if (nonTestCount() >= USAGE_MAX_HITS || scanned >= USAGE_MAX_FILES) break;
       if (entry.name.startsWith('.')) continue;
       if (entry.isDirectory()) {
-        if (SKIP_DIRS.has(entry.name) || depth >= 4) continue;
+        if ((options.skipDirs ? options.skipDirs.has(entry.name) : false) || depth >= 4) continue;
         queue.push({ dir: path.join(dir, entry.name), depth: depth + 1 });
         continue;
       }
@@ -650,7 +639,6 @@ export const LATEST_SOURCES = {
   }, force),
 };
 
-const INFRA_PRODUCTS = { postgres: 'postgresql', redis: 'redis', caddy: 'caddy', nginx: 'nginx', minio: 'minio', rabbitmq: 'rabbitmq' };
 
 // ---------- 差距与风险 ----------
 
@@ -725,30 +713,32 @@ export async function scanRoots(options) {
   const force = !!opts.force;
   const offline = !!opts.offline;
   const cache = opts.cache || createLatestCache();
+  const stack = opts.stack || stackFromConfig(opts.config);
   const errors = [];
   const components = [];
 
   for (const root of roots) {
-    const npmProjects = await discoverNpmProjects(root);
-    const cargoProjects = await discoverCargoProjects(root);
+    const ecosystems = Array.isArray(stack.ecosystems) ? stack.ecosystems : [];
+    const npmProjects = ecosystems.includes('npm') ? await discoverNpmProjects(root, stack) : [];
+    const cargoProjects = ecosystems.includes('cargo') ? await discoverCargoProjects(root, stack) : [];
     if (!npmProjects.length && !cargoProjects.length) {
       errors.push(`${root} 下没找到 package.json 或 Cargo.toml`);
     }
 
     for (const dir of npmProjects) {
-      const list = await loadNpmProject(root, dir);
+      const list = await loadNpmProject(root, dir, stack);
       if (!list) errors.push(`读不到 ${path.join(root, dir)} 的 package.json`);
       for (const dep of list || []) components.push({ id: `npm:${root}:${dep.manifest}:${dep.name}`, ecosystem: 'npm', root, ...dep });
     }
     for (const dir of cargoProjects) {
-      const list = await loadCargoProject(root, dir);
+      const list = await loadCargoProject(root, dir, stack);
       if (!list) errors.push(`读不到 ${path.join(root, dir)} 的 Cargo.toml`);
       for (const dep of list || []) components.push({ id: `cargo:${root}:${dep.manifest}:${dep.name}:${dep.depType}`, ecosystem: 'cargo', root, ...dep });
     }
 
-    const images = await loadComposeImages(root);
+    const images = stack.infra && stack.infra.enabled ? await loadComposeImages(root, stack) : new Map();
     for (const [repo, info] of images) {
-      const product = INFRA_PRODUCTS[repo];
+      const product = stack.infra && stack.infra.products ? stack.infra.products[repo] : null;
       if (!product) {
         components.push({
           id: `infra:${root}:${repo}`, ecosystem: 'infra', root, name: repo,
@@ -764,7 +754,7 @@ export async function scanRoots(options) {
       });
     }
 
-    for (const item of await loadToolchain(root, { nvmrc: await tryRead(path.join(root, '.nvmrc')) })) {
+    for (const item of await loadToolchain(root, stack)) {
       components.push({ id: `toolchain:${root}:${item.name}`, ecosystem: 'toolchain', root, ...item });
     }
   }

@@ -8,6 +8,7 @@
 
 import path from 'node:path';
 import { findUsageEvidence } from './scanner.js';
+import { stackFromConfig } from './stack-config.js';
 
 const REASONING_LEVEL_ORDER = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
 const TIMEOUT_MS = 90_000;
@@ -184,7 +185,7 @@ export async function interpretComponent(ctx, config, component) {
   const route = await resolveModelRoute(ctx, config && config.ai);
   if (!route) throw new Error('没有可用的模型：先在 DSH 里配置一个 LLM 提供方');
 
-  const evidence = await evidenceOf(component);
+  const evidence = await evidenceOf(component, stackFromConfig(config));
   const basePrompt = '组件事实（JSON）：\n' + JSON.stringify(factsOf(component, evidence), null, 2);
   let parsed = null;
   let lastError = null;
@@ -220,7 +221,7 @@ export async function interpretComponent(ctx, config, component) {
   return { ...result, cached: false };
 }
 
-async function evidenceOf(component) {
+async function evidenceOf(component, stack) {
   const officialSummary = typeof component.pkgSummary === 'string' && component.pkgSummary ? component.pkgSummary : null;
   let usage = { hits: [], scanned: 0 };
   if ((component.ecosystem === 'npm' || component.ecosystem === 'cargo') && component.root && typeof component.manifest === 'string') {
@@ -230,6 +231,8 @@ async function evidenceOf(component) {
         projectDir: path.posix.dirname(component.manifest.replace(/\\/g, '/')) || '.',
         name: component.name,
         ecosystem: component.ecosystem,
+        exts: stack && stack.usage && stack.usage.exts ? stack.usage.exts[component.ecosystem] : undefined,
+        skipDirs: stack && stack.scan ? new Set(stack.scan.skipDirs) : undefined,
       });
     } catch {
       usage = { hits: [], scanned: 0 };

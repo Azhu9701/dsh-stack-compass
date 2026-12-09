@@ -11,10 +11,11 @@
 
 import path from 'node:path';
 import os from 'node:os';
-import { access, mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
+import { access, mkdir, readFile, readdir, stat, writeFile } from 'node:fs/promises';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { discoverCargoProjects, discoverNpmProjects } from './scanner.js';
+import { stackFromConfig } from './stack-config.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -54,10 +55,19 @@ export async function clearState() {
   await writeState(null);
 }
 
+async function isFile(target) {
+  try {
+    const info = await stat(target);
+    return info.isFile();
+  } catch {
+    return false;
+  }
+}
+
 async function existsDir(target) {
   try {
-    await access(target);
-    return true;
+    const info = await stat(target);
+    return info.isDirectory();
   } catch {
     return false;
   }
@@ -150,17 +160,17 @@ async function cloneOrPull(info) {
   return { path: target, cloned: true };
 }
 
-async function describeProject(kind, root, extra) {
+async function describeProject(kind, root, extra, stack) {
   const project = { kind, path: root, name: path.basename(root) };
   if (extra && extra.url) project.url = extra.url;
   if (extra && extra.cloned !== undefined) project.cloned = extra.cloned;
 
   const npmDirs = [];
-  for (const dir of await discoverNpmProjects(root)) {
+  for (const dir of await discoverNpmProjects(root, stack)) {
     npmDirs.push(path.relative(root, dir) || '.');
   }
   const cargoDirs = [];
-  for (const dir of await discoverCargoProjects(root)) {
+  for (const dir of await discoverCargoProjects(root, stack)) {
     cargoDirs.push(path.relative(root, dir) || '.');
   }
   let composeFiles = [];
@@ -178,6 +188,7 @@ async function describeProject(kind, root, extra) {
 
 // 预览：本地校验目录、远程克隆或更新，然后返回项目概览（不写状态）。
 export async function prepareProject(input, config) {
+  const stack = stackFromConfig(config);
   const kind = input && input.kind === 'remote' ? 'remote' : 'local';
   const value = input && typeof input.value === 'string' ? input.value.trim() : '';
   const extraHosts = config && Array.isArray(config.allowedHosts) ? config.allowedHosts : [];
@@ -186,21 +197,25 @@ export async function prepareProject(input, config) {
     if (!value) throw new Error('请填写本地目录的绝对路径');
     if (!path.isAbsolute(value)) throw new Error('本地目录需要绝对路径，例如 /Users/you/code/repo');
     const root = path.resolve(value);
-    if (!(await existsDir(root))) throw new Error('目录不存在：' + root);
-    const project = await describeProject('local', root);
+    if (!(await existsDir(root))) {
+      const file = await isFile(root);
+      throw new Error(file ? '这是一个文件，不是目录：' + root : '目录不存在：' + root);
+    }
+    const project = await describeProject('local', root, null, stack);
     if (!project.detected) throw new Error('这个目录下没有找到 package.json 或 Cargo.toml（向下 3 层）');
     return project;
   }
 
   const info = parseRepoUrl(value, extraHosts);
   const cloned = await cloneOrPull(info);
-  const project = await describeProject('remote', cloned.path, { url: info.url, cloned: cloned.cloned });
+  const project = await describeProject('remote', cloned.path, { url: info.url, cloned: cloned.cloned }, stack);
   if (!project.detected) throw new Error('仓库克隆完成，但里面没有找到 package.json 或 Cargo.toml');
   return project;
 }
 
 // 确认：只接受预览返回过的路径，防止用户手工构造任意路径。
-export async function confirmProject(input) {
+export async function confirmProject(input, config) {
+  const stack = stackFromConfig(config);
   if (!input || typeof input.path !== 'string') throw new Error('缺少项目路径');
   const kind = input.kind === 'remote' ? 'remote' : 'local';
   const root = path.resolve(input.path);
@@ -209,7 +224,7 @@ export async function confirmProject(input) {
     const repos = path.resolve(reposDir());
     if (!root.startsWith(repos + path.sep)) throw new Error('远程仓库路径必须位于插件缓存目录内');
   }
-  const project = await describeProject(kind, root);
+  const project = await describeProject(kind, root, null, stack);
   if (!project.detected) throw new Error('这个目录下没有找到可扫描的清单');
   if (typeof input.url === 'string' && input.url.startsWith('https://')) project.url = input.url;
   const saved = {

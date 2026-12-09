@@ -39,9 +39,18 @@ test('prepareProject 校验本地目录并给出清单概览', async () => {
   assert.deepEqual(preview.projects.compose, ['docker-compose.yml']);
 });
 
-test('prepareProject 拒绝相对路径和不存在的目录', async () => {
-  await assert.rejects(() => prepareProject({ kind: 'local', value: 'relative/path' }), /绝对路径/);
-  await assert.rejects(() => prepareProject({ kind: 'local', value: '/tmp/definitely-not-here-12345' }), /目录不存在/);
+test('prepareProject 拒绝相对路径、不存在的目录和文件路径', async () => {
+  const { writeFile, rm } = await import('node:fs/promises');
+  const os = await import('node:os');
+  const tmpFile = path.join(await (await import('node:fs/promises')).mkdtemp(path.join(os.tmpdir(), 'po-file-')), 'h3.c');
+  await writeFile(tmpFile, 'int main(void) { return 0; }');
+  try {
+    await assert.rejects(() => prepareProject({ kind: 'local', value: 'relative/path' }), /绝对路径/);
+    await assert.rejects(() => prepareProject({ kind: 'local', value: '/tmp/definitely-not-here-12345' }), /目录不存在/);
+    await assert.rejects(() => prepareProject({ kind: 'local', value: tmpFile }), /这是一个文件，不是目录/);
+  } finally {
+    await rm(path.dirname(tmpFile), { recursive: true, force: true });
+  }
 });
 
 test('prepareProject 在远程模式下先拒绝非法地址，不触发克隆', async () => {
