@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
+  findUsageEvidence,
   gapOf,
   parseCargoToml,
   parseVersion,
@@ -105,4 +106,17 @@ test('离线扫描 fixture：锁文件版本、依赖类型、引用数、工具
   assert.equal(report.summary.total, report.components.length);
   assert.ok(report.components.every((c) => c.risk === 'unknown'), '离线模式没有上游数据，应全部标待核验');
   assert.equal(report.errors.length, 0);
+});
+test('用途证据：优先业务源码，测试文件排后', async () => {
+  const npm = await findUsageEvidence({ root: fixture, projectDir: '.', name: 'react', ecosystem: 'npm' });
+  assert.ok(npm.hits.length >= 1, 'react 应在 fixture 源码里找到引用');
+  assert.ok(npm.hits.every((hit) => !/tests?\//.test(hit.file)), '有业务源码命中时不应只给测试文件');
+  assert.match(npm.hits[0].line, /import/);
+
+  const cargo = await findUsageEvidence({ root: fixture, projectDir: 'sub-api', name: 'serde', ecosystem: 'cargo' });
+  assert.ok(cargo.hits.length >= 1);
+  assert.match(cargo.hits[0].line, /use serde::/);
+
+  const none = await findUsageEvidence({ root: fixture, projectDir: '.', name: 'never-imported', ecosystem: 'npm' });
+  assert.deepEqual(none.hits, []);
 });

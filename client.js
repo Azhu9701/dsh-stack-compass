@@ -211,6 +211,16 @@ window.__ModuleLoader__.load({
         state.status === 'error' ? h('div', { className: 'po-alert', style: { marginTop: 9, marginBottom: 0 } }, state.error) : null,
         data ? h('div', null,
           h('div', { className: 'po-sec' },
+            h('h4', null, '这个组件在这里干什么'),
+            h('div', { style: { fontSize: 12, lineHeight: 1.65 } }, data.purpose || '模型没有给出用途说明。'),
+            data.evidence && data.evidence.officialSummary
+              ? h('div', { className: 'po-note' }, '官方简介：' + data.evidence.officialSummary.slice(0, 160))
+              : null,
+            data.evidence && data.evidence.usage && data.evidence.usage.length
+              ? h('div', { className: 'po-note' }, '源码引用 ' + data.evidence.usage.length + ' 处：' + data.evidence.usage.map((item) => item.file).join('；'))
+              : h('div', { className: 'po-note' }, '源码里没有找到它的直接 import/use（可能是自动 JSX 运行时或通过子依赖间接使用）。'),
+          ),
+          h('div', { className: 'po-sec' },
             h('h4', null, '升级的好处'),
             data.benefits && data.benefits.length
               ? h('ul', null, ...data.benefits.map((line, i) => h('li', { key: 'b' + i }, line)))

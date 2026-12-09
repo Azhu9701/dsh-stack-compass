@@ -1,6 +1,6 @@
 {
   "name": "dsh-project-ops",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "DSH 项目运维插件：技术栈版本雷达，读懂依赖与运行时的版本差距，并按风险排序；AI 解读升级的好处与风险",
   "license": "MIT",
   "type": "module",

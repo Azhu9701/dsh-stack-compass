@@ -487,6 +487,85 @@ async function loadToolchain(root, manifest) {
   return out;
 }
 
+// ---------- 用途证据：在项目源码里找真实引用 ----------
+
+const USAGE_EXTS = {
+  npm: ['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.mts', '.cts', '.vue', '.svelte'],
+  cargo: ['.rs'],
+};
+const USAGE_MAX_FILES = 2500;
+const USAGE_MAX_HITS = 3;
+const USAGE_SCAN_HITS = 6;
+const USAGE_MAX_BYTES = 512 * 1024;
+
+function escapeRegExp(text) {
+  return String(text).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+export async function findUsageEvidence(options) {
+  const { root, projectDir, name, ecosystem } = options || {};
+  const exts = USAGE_EXTS[ecosystem];
+  if (!exts || typeof name !== 'string' || name === '') return { hits: [], scanned: 0 };
+  const base = path.resolve(root, projectDir && projectDir !== '.' ? projectDir : '');
+  const matcher = ecosystem === 'cargo'
+    ? new RegExp('\\b' + escapeRegExp(name) + '::')
+    : new RegExp('([\'"`])' + escapeRegExp(name) + '([\'"`/])');
+  const rawHits = [];
+  let scanned = 0;
+  const isTestish = (file) => /(^|\/)(tests?|__tests__)\//.test(file) || /\.(test|spec)\.[jt]sx?$/.test(file);
+  const nonTestCount = () => rawHits.filter((hit) => !isTestish(hit.file)).length;
+  const queue = [{ dir: base, depth: 0 }];
+  while (queue.length && nonTestCount() < USAGE_MAX_HITS && scanned < USAGE_MAX_FILES) {
+    const { dir, depth } = queue.shift();
+    let entries;
+    try {
+      entries = await readdir(dir, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    for (const entry of entries) {
+      if (nonTestCount() >= USAGE_MAX_HITS || scanned >= USAGE_MAX_FILES) break;
+      if (entry.name.startsWith('.')) continue;
+      if (entry.isDirectory()) {
+        if (SKIP_DIRS.has(entry.name) || depth >= 4) continue;
+        queue.push({ dir: path.join(dir, entry.name), depth: depth + 1 });
+        continue;
+      }
+      const ext = path.extname(entry.name);
+      if (!exts.includes(ext)) continue;
+      const full = path.join(dir, entry.name);
+      let info;
+      try {
+        info = await stat(full);
+      } catch {
+        continue;
+      }
+      if (info.size > USAGE_MAX_BYTES) continue;
+      scanned += 1;
+      let text;
+      try {
+        text = await readFile(full, 'utf8');
+      } catch {
+        continue;
+      }
+      const lines = text.split('\n');
+      for (let i = 0; i < lines.length; i += 1) {
+        const line = lines[i];
+        if (!matcher.test(line)) continue;
+        if (ecosystem === 'npm' && !/(^|[\s(=])(import|require|from)\b/.test(line)) continue;
+        rawHits.push({ file: path.relative(root, full), line: line.trim().slice(0, 160) });
+        if (nonTestCount() >= USAGE_MAX_HITS) break;
+      }
+    }
+  }
+  // 测试文件也算证据，但排到后面：优先给出真实业务代码里的用法。
+  const hits = rawHits
+    .slice()
+    .sort((a, b) => Number(isTestish(a.file)) - Number(isTestish(b.file)) || a.file.length - b.file.length)
+    .slice(0, USAGE_MAX_HITS);
+  return { hits, scanned };
+}
+
 // ---------- 上游最新版 ----------
 
 export function createLatestCache() {
@@ -524,16 +603,18 @@ export const LATEST_SOURCES = {
   npm: (name, force, cache) => cached(cache, `npm:${name}`, async () => {
     const res = await fetchJson('https://registry.npmjs.org/' + name.replace('/', '%2F') + '/latest');
     const version = res.ok && res.data && typeof res.data.version === 'string' ? res.data.version : null;
+    const description = res.ok && res.data && typeof res.data.description === 'string' ? res.data.description : null;
     return version
-      ? { version, source: 'npm registry' }
+      ? { version, source: 'npm registry', description }
       : { version: null, source: 'npm registry', error: res.error || `HTTP ${res.status}` };
   }, force),
   cargo: (name, force, cache) => cached(cache, `cargo:${name}`, async () => {
     const res = await fetchJson('https://crates.io/api/v1/crates/' + encodeURIComponent(name));
     const crate = res.ok && res.data ? res.data.crate : null;
     const version = crate ? crate.max_stable_version || crate.max_version : null;
+    const description = crate && typeof crate.description === 'string' ? crate.description : null;
     return version
-      ? { version, source: 'crates.io' }
+      ? { version, source: 'crates.io', description }
       : { version: null, source: 'crates.io', error: res.error || `HTTP ${res.status}` };
   }, force),
   endoflife: (product, force, cache) => cached(cache, `eol:${product}`, async () => {
@@ -814,6 +895,7 @@ function gradeComponent(component, latest) {
     score,
     risk,
     eol: !!eolNote,
+    pkgSummary: latest && typeof latest.description === 'string' ? latest.description : null,
     advice: adviceFor(component, gap, latest, isTypes, eolNote),
     impact: impactFor(component),
     latest: (latest && latest.version) || null,
