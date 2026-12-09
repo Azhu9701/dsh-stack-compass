@@ -1,4 +1,19 @@
-# dsh-stack-compass · 技术罗盘
+# 技术罗盘 · StackCompass
+
+![License](https://img.shields.io/badge/license-MIT-blue.svg)
+![DSH plugin](https://img.shields.io/badge/DSH-plugin-7c3aed)
+![tests](https://img.shields.io/badge/tests-47%20passed-22c55e)
+
+<p align="center">
+  <a href="https://ai.caileme.top">
+    <img src="assets/sponsors/caileme-1200x200-sponsor.png" alt="采了么 AI 中转 · 稳定好用的大模型 API" width="900">
+  </a>
+  <br>
+  <a href="https://www.aiman.world">
+    <img src="https://img.shields.io/badge/聚身之家-机器人产业目录-0ea5e9?style=for-the-badge" alt="聚身之家 · 机器人产业目录">
+  </a>
+</p>
+
 
 给 DeepSeek Harness（DSH）用的项目技术罗盘：把仓库里的依赖、运行时和基础设施镜像版本摊开，对比上游最新版，按风险排好序，并让模型解读「升上去有什么好处、会踩什么坑」。
 
@@ -244,6 +259,21 @@ node --check scanner.js   # 语法检查；client.js / index.js / ai.js 同理
 ## 贡献
 
 见 [CONTRIBUTING.md](./CONTRIBUTING.md)。欢迎补充新的生态适配器、镜像上游源和测试夹具。
+
+## 赞助
+
+本项目由两处自家产品提供赞助位，都免费使用、欢迎常来：
+
+<p align="center">
+  <a href="https://ai.caileme.top">
+    <img src="assets/sponsors/caileme-2400x400-dark.png" alt="采了么 AI 中转 · 稳定好用的大模型 API" width="1200">
+  </a>
+</p>
+
+- **[采了么 AI 中转](https://ai.caileme.top)** — 稳定好用的大模型 API，一个 Key 调多家模型，按量计费；技术罗盘里「AI 分析」和「推荐」用到的模型就想从这一路走。
+- **[聚身之家](https://www.aiman.world)** — 机器人产业目录与数据服务，把厂商、产品、事件整理成可查、可追溯的事实层；技术罗盘就是从这里内部长出来的工具。
+
+> 赞助位只放自家产品的入口，不接第三方广告，也不影响插件功能。
 
 ## License
 
