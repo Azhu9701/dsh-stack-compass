@@ -152,3 +152,15 @@ test('关闭适配器生态后不再产出 go/python/c 组件', async () => {
   const report = await scanRoots({ roots: [polyglot], offline: true, stack });
   assert.equal(report.components.length, 0);
 });
+
+test('上游源必须覆盖所有适配器的 upstream 取值', async () => {
+  const { LATEST_SOURCES } = await import('../scanner.js');
+  const { BUILTIN_ADAPTERS } = await import('../adapters.js');
+  for (const adapter of BUILTIN_ADAPTERS) {
+    if (adapter.upstream === 'none') continue;
+    assert.equal(typeof LATEST_SOURCES[adapter.upstream], 'function', '缺少上游源：' + adapter.upstream + '（生态 ' + adapter.id + '）');
+  }
+  for (const key of ['npm', 'cargo', 'pypi', 'goproxy', 'endoflife']) {
+    assert.equal(typeof LATEST_SOURCES[key], 'function', '缺少 ' + key);
+  }
+});

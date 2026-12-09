@@ -631,6 +631,21 @@ export const LATEST_SOURCES = {
       ? { version, source: 'npm registry' }
       : { version: null, source: 'npm registry', error: res.error || `HTTP ${res.status}` };
   }, force),
+  pypi: (name, force, cache) => cached(cache, `pypi:${name}`, async () => {
+    const res = await fetchJson('https://pypi.org/pypi/' + encodeURIComponent(name) + '/json');
+    const version = res.ok && res.data && res.data.info && typeof res.data.info.version === 'string' ? res.data.info.version : null;
+    const description = res.ok && res.data && res.data.info && typeof res.data.info.summary === 'string' ? res.data.info.summary : null;
+    return version
+      ? { version, source: 'PyPI', description }
+      : { version: null, source: 'PyPI', error: res.error || `HTTP ${res.status}` };
+  }, force),
+  goproxy: (name, force, cache) => cached(cache, `go:${name}`, async () => {
+    const res = await fetchJson('https://proxy.golang.org/' + name.toLowerCase() + '/@latest');
+    const version = res.ok && res.data && typeof res.data.Version === 'string' ? res.data.Version : null;
+    return version
+      ? { version, source: 'Go module proxy' }
+      : { version: null, source: 'Go module proxy', error: res.error || `HTTP ${res.status}` };
+  }, force),
   rustStable: (_name, force, cache) => cached(cache, 'rust:stable', async () => {
     const res = await fetchJson('https://api.github.com/repos/rust-lang/rust/releases/latest');
     const tag = res.ok && res.data ? String(res.data.tag_name || '').replace(/^v?rust-/, '') : null;
