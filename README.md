@@ -225,6 +225,15 @@ node examples/scan-cli.mjs /path/to/repo          # 在线比对
 node examples/scan-cli.mjs /path/to/repo --offline # 只读本地版本，不访问网络
 ```
 
+## 手机端
+
+插件自带一个手机扩展页（`extensions/stack-compass/`），装了这个插件后，手机上「扩展页」下拉刷新一次就会出现，不需要单独安装：
+
+- 页面是普通网页（`index.html` + `manifest.json`），读取电脑端同一套接口（`/project-ops/stack-report`、`/project-ops/trending`），数据通道在 `package.json` 的 `dshMobileDataServices` 里声明。
+- 布局按手机宽度重排：统计两列、卡片单列/双列、弹层全屏、按钮不小于 36px 高、描述行高 1.65 完整展开。
+- 桌面端面板在窄窗口（≤900px）也会切换成单列、工具条换行、弹层贴底全屏。
+- 官方手机扩展文档明确写了没有「提交仓库审核」这一步（不审、不登记、不 PR），扩展随插件包分发即可。
+
 ## 开发
 
 ```bash

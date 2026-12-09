@@ -1,6 +1,6 @@
 {
   "name": "dsh-stack-compass",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "description": "技术罗盘：项目技术栈版本雷达 + GitHub 热门榜 + AI 升级建议与先进技术推荐（DSH 插件）",
   "license": "MIT",
   "type": "module",
@@ -58,5 +58,18 @@
         "@deepseek-ai/dsh-client-ui-conversation"
       ]
     }
+  },
+  "dshMobileExtensions": "extensions",
+  "dshMobileDataServices": [
+    {
+      "service": "dsh-stack-compass",
+      "allow": [
+        "/project-ops/"
+      ]
+    }
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Azhu9701/dsh-stack-compass.git"
   }
 }

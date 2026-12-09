@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>技术罗盘</title>
+<style>
+  :root {
+    --bg: var(--dsh-theme-background, #0b1020);
+    --surface: var(--dsh-theme-surface, #111827);
+    --border: var(--dsh-theme-border, rgba(148,163,184,.22));
+    --text: var(--dsh-theme-text, #e5e7eb);
+    --muted: var(--dsh-theme-text-secondary, #94a3b8);
+    --faint: var(--dsh-theme-text-muted, #64748b);
+    --primary: var(--dsh-theme-primary, #3b82f6);
+    --danger: var(--dsh-theme-danger, #ef4444);
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); }
+  body { font: 15px/1.6 -apple-system, BlinkMacSystemFont, "PingFang SC", "Noto Sans SC", sans-serif; }
+  .page { padding: 12px 14px calc(28px + env(safe-area-inset-bottom)); }
+  .row { display: flex; align-items: center; gap: 8px; }
+  .grow { flex: 1 1 auto; min-width: 0; }
+  h1 { font-size: 17px; margin: 0 0 2px; }
+  .sub { font-size: 12px; color: var(--muted); }
+  .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 12px 0; }
+  .stat { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 9px 10px; }
+  .stat .k { font-size: 11px; color: var(--muted); }
+  .stat .n { font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .tabs { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 4px; margin: 4px 0 10px; }
+  .tab { flex: 0 0 auto; min-height: 36px; padding: 6px 14px; border-radius: 999px; border: 1px solid var(--border); background: transparent; color: var(--muted); font-size: 13px; }
+  .tab.on { color: var(--text); border-color: var(--primary); background: color-mix(in srgb, var(--primary) 14%, transparent); }
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 11px 12px; margin-bottom: 9px; }
+  .card .name { font-weight: 650; font-size: 14px; word-break: break-all; }
+  .card .meta { font-size: 11.5px; color: var(--muted); margin-top: 3px; }
+  .bar { height: 5px; border-radius: 999px; background: rgba(148,163,184,.18); margin-top: 8px; overflow: hidden; }
+  .bar i { display: block; height: 100%; border-radius: 999px; }
+  .gap { font-size: 11.5px; color: var(--muted); margin-top: 5px; }
+  .risk-high { color: var(--danger); }
+  .pill { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 11px; border: 1px solid currentColor; }
+  .item { padding: 10px 2px; border-bottom: 1px solid var(--border); }
+  .item:last-child { border-bottom: 0; }
+  .repo { font-size: 13.5px; font-weight: 650; word-break: break-all; }
+  .desc { font-size: 12.5px; color: var(--muted); line-height: 1.65; margin-top: 4px; }
+  .num { font-size: 11.5px; color: var(--muted); white-space: nowrap; }
+  .foot { margin-top: 14px; font-size: 11px; color: var(--faint); line-height: 1.7; }
+  .btn { min-height: 38px; padding: 8px 14px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface); color: var(--text); font-size: 13px; }
+  .btn.primary { background: color-mix(in srgb, var(--primary) 18%, transparent); border-color: var(--primary); }
+  .empty, .error { padding: 24px 10px; text-align: center; color: var(--muted); font-size: 13px; }
+  .error { color: var(--danger); }
+  .skel { height: 64px; border-radius: 12px; background: var(--surface); opacity: .5; margin-bottom: 9px; }
+  @media (prefers-reduced-motion: no-preference) { .bar i { transition: width .3s ease; } }
+</style>
+</head>
+<body>
+<div class="page">
+  <div class="row">
+    <div class="grow">
+      <h1>技术罗盘</h1>
+      <div class="sub" id="project">正在读取项目…</div>
+    </div>
+    <button class="btn" id="refresh">刷新</button>
+  </div>
+
+  <div class="stats" id="stats"></div>
+
+  <div class="tabs" id="periodTabs">
+    <button class="tab on" data-period="daily">今日热门</button>
+    <button class="tab" data-period="weekly">本周热门</button>
+  </div>
+  <div id="trending"><div class="skel"></div><div class="skel"></div></div>
+
+  <div class="row" style="margin:18px 0 8px"><b style="font-size:14px">技术栈风险</b><span class="grow"></span><span class="sub" id="stackMeta"></span></div>
+  <div id="stack"><div class="skel"></div><div class="skel"></div></div>
+
+  <div class="foot" id="foot">风险分只表示版本差距幅度，不是漏洞结论；热门榜每天一份快照，描述由电脑端翻译后返回。</div>
+</div>
+
+<script>
+(function () {
+  const state = { report: null, trending: null, period: 'daily', loading: false };
+  const $ = (id) => document.getElementById(id);
+
+  function nf(value) { const n = Number(value); return Number.isFinite(n) ? n.toLocaleString('zh-CN') : '—'; }
+  function esc(text) { return String(text == null ? '' : text).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+
+  async function get(path) {
+    const res = await fetch(path, { headers: { accept: 'application/json' } });
+    let body = null;
+    try { body = await res.json(); } catch (e) { body = null; }
+    if (!res.ok) {
+      const code = body && (body.message || body.error) ? String(body.message || body.error) : 'HTTP ' + res.status;
+      const err = new Error(code); err.status = res.status; throw err;
+    }
+    return body;
+  }
+
+  function renderStats(report) {
+    const s = (report && report.summary) || {};
+    $('stats').innerHTML = [
+      ['需要处理', s.high + s.medium + s.low || 0, ''],
+      ['需优先升级', s.high || 0, 'risk-high'],
+      ['已是最新', s.ok || 0, ''],
+    ].map(([k, v, cls]) => '<div class="stat"><div class="k">' + k + '</div><div class="n ' + cls + '">' + nf(v) + '</div></div>').join('');
+    const project = report && report.project ? report.project : null;
+    $('project').textContent = project ? project.name + ' · ' + project.path : '还没有确认项目（在电脑端技术罗盘里选）';
+    $('stackMeta').textContent = s.total ? '共 ' + nf(s.total) + ' 个组件 · 平均 ' + nf(s.averageScore) : '';
+  }
+
+  function renderStack(report) {
+    const list = report && Array.isArray(report.components) ? report.components : [];
+    const rows = list.filter((c) => c.risk === 'high' || c.risk === 'medium').slice(0, 12);
+    if (!rows.length) { $('stack').innerHTML = '<div class="empty">没有需要优先处理的组件。</div>'; return; }
+    const color = (score) => score >= 80 ? 'var(--danger)' : score >= 45 ? '#f59e0b' : '#38bdf8';
+    $('stack').innerHTML = rows.map((c) => {
+      const pct = Math.max(6, Math.min(100, c.score || 0));
+      return '<div class="card">'
+        + '<div class="name">' + esc(c.name) + '</div>'
+        + '<div class="meta">' + esc(c.service || '') + (c.depType === 'dev' ? ' · 开发依赖' : '') + ' · 当前 ' + esc(c.installed || '未解析') + ' → 最新 ' + esc(c.latest || '未知') + '</div>'
+        + '<div class="bar"><i style="width:' + pct + '%;background:' + color(c.score) + '"></i></div>'
+        + '<div class="gap">' + esc(c.gap ? c.gap.label : '') + ' · 危险度 ' + nf(c.score) + '</div>'
+        + '</div>';
+    }).join('');
+  }
+
+  function renderTrending(t) {
+    const today = t && t.today ? t.today : {};
+    const items = Array.isArray(today.items) ? today.items : [];
+    if (!items.length) { $('trending').innerHTML = '<div class="empty">这个周期还没有榜单数据。</div>'; return; }
+    $('trending').innerHTML = items.map((item) => '<div class="item">'
+      + '<div class="repo">' + esc(item.repo) + (item.isNew ? ' <span class="pill" style="color:#22c55e">新</span>' : '') + '</div>'
+      + '<div class="desc">' + esc(item.descriptionZh || item.description || '—') + '</div>'
+      + '<div class="num" style="margin-top:4px">' + esc(item.language || '') + ' · ★ ' + nf(item.stars) + (item.starsToday ? ' · +' + nf(item.starsToday) + ' 今日' : '') + '</div>'
+      + '</div>').join('');
+  }
+
+  async function loadTrending(period) {
+    state.period = period || state.period;
+    document.querySelectorAll('#periodTabs .tab').forEach((b) => b.classList.toggle('on', b.dataset.period === state.period));
+    try {
+      const data = await get('/project-ops/trending?period=' + encodeURIComponent(state.period));
+      state.trending = data;
+      renderTrending(data);
+    } catch (error) {
+      $('trending').innerHTML = '<div class="error">榜单读取失败：' + esc(error.message) + '</div>';
+    }
+  }
+
+  async function loadAll() {
+    if (state.loading) return;
+    state.loading = true;
+    $('refresh').disabled = true;
+    try {
+      try {
+        const report = await get('/project-ops/stack-report');
+        state.report = report;
+        renderStats(report);
+        renderStack(report);
+      } catch (error) {
+        if (error.status === 409) {
+          $('stats').innerHTML = '';
+          $('stack').innerHTML = '<div class="empty">还没有确认要扫描的项目：先在电脑端的「技术罗盘」里选一个项目。</div>';
+          $('stackMeta').textContent = '';
+          $('project').textContent = '未确认项目';
+        } else {
+          $('stack').innerHTML = '<div class="error">技术栈读取失败：' + esc(error.message) + '</div>';
+        }
+      }
+      await loadTrending(state.period);
+    } finally {
+      state.loading = false;
+      $('refresh').disabled = false;
+    }
+  }
+
+  $('refresh').addEventListener('click', loadAll);
+  $('periodTabs').addEventListener('click', (event) => {
+    const btn = event.target.closest('.tab');
+    if (btn) loadTrending(btn.dataset.period);
+  });
+  document.addEventListener('DOMContentLoaded', loadAll);
+  if (document.readyState !== 'loading') loadAll();
+})();
+</script>
+</body>
+</html>

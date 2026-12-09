@@ -1,0 +1,10 @@
+{
+  "name": "技术罗盘",
+  "version": "1.5.0",
+  "apiVersion": "1",
+  "capabilities": ["content.read", "host.data"],
+  "hostData": {
+    "service": "dsh-stack-compass",
+    "match": ["/project-ops/"]
+  }
+}

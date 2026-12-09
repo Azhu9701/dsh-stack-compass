@@ -197,6 +197,39 @@ window.__ModuleLoader__.load({
 .po-preview .row .k { color: var(--dsw-alias-label-secondary, #94a3b8); white-space:nowrap; }
 .po-preview .row .v { text-align:right; word-break:break-all; }
 .po-preview .foot { display:flex; gap:8px; justify-content:flex-end; margin-top:10px; }
+@media (max-width: 900px) {
+  .po-main { padding: 10px 12px 20px; }
+  .po-head { padding: 10px 12px; gap: 8px; }
+  .po-brand { flex: 1 1 100%; }
+  .po-head-right { margin-left: 0; width: 100%; flex-wrap: wrap; }
+  .po-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .po-toolbar .po-input, .po-toolbar .po-select { flex: 1 1 100%; min-width: 0; }
+  .po-grid.compact { grid-template-columns: repeat(auto-fill, minmax(148px, 1fr)); gap: 6px; }
+  .po-grid.comfy { grid-template-columns: 1fr; }
+  .po-chips { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 4px; -webkit-overflow-scrolling: touch; }
+  .po-chip { flex: 0 0 auto; min-height: 34px; display: inline-flex; align-items: center; }
+  .po-btn { min-height: 34px; }
+  .po-mask { padding: 0; align-items: flex-end; }
+  .po-sheet, .po-over, .po-browse { width: 100%; max-width: 100%; max-height: 92vh; border-radius: 14px 14px 0 0; }
+  .po-datebar { flex-wrap: wrap; gap: 6px; }
+  .po-datesel { max-width: none; flex: 1 1 120px; min-height: 34px; }
+  .po-side-card { padding: 10px; }
+  .po-ws { grid-template-columns: 1fr; }
+  .po-field { flex-wrap: wrap; }
+  .po-field .po-input { flex: 1 1 100%; }
+  .po-field .po-btn { flex: 1 1 auto; }
+}
+@media (max-width: 560px) {
+  .po-title { font-size: 13px; }
+  .po-stat { padding: 8px 10px; }
+  .po-stat .n { font-size: 17px; }
+  .po-grid.compact { grid-template-columns: 1fr 1fr; }
+  .po-card { padding: 8px; }
+  .po-trend-row { padding: 9px 2px; }
+  .po-over .prio .row .lb { flex: 0 0 64px; }
+  .po-sheet { max-height: 94vh; }
+  .po-over, .po-browse { max-height: 94vh; }
+}
 .po-note { margin-top:10px; font-size:10.5px; line-height:1.6; color: var(--dsw-alias-label-secondary, #94a3b8); }
 .po-loading { padding:28px 12px; text-align:center; color: var(--dsw-alias-label-secondary, #94a3b8); }
 `;
