@@ -126,14 +126,14 @@ window.__ModuleLoader__.load({
 .po-nav { display:flex; gap:6px; }
 .po-nav .po-chip { font-size:12px; }
 .po-trend { border-top:1px solid var(--dsw-alias-border-l1, rgba(148,163,184,.14)); }
-.po-trend-row { display:flex; align-items:center; gap:9px; padding:8px 6px; border-bottom:1px solid var(--dsw-alias-border-l1, rgba(148,163,184,.1)); font-size:12px; }
+.po-trend-row { display:flex; align-items:flex-start; gap:9px; padding:10px 6px; border-bottom:1px solid var(--dsw-alias-border-l1, rgba(148,163,184,.1)); font-size:12px; }
 .po-trend-row:hover { background: var(--dsw-alias-bg-layer-2, rgba(148,163,184,.06)); }
 .po-trend-rank { width:22px; text-align:right; font-variant-numeric: tabular-nums; color: var(--dsw-alias-label-secondary, #94a3b8); }
 .po-trend-main { flex:1 1 auto; min-width:0; }
 .po-trend-repo { font-weight:650; word-break:break-all; }
 .po-trend-repo a { color: inherit; text-decoration:none; }
 .po-trend-repo a:hover { text-decoration:underline; }
-.po-trend-desc { font-size:11px; color: var(--dsw-alias-label-secondary, #94a3b8); margin-top:2px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.po-trend-desc { font-size:11.5px; color: var(--dsw-alias-label-secondary, #94a3b8); margin-top:4px; line-height:1.65; white-space:normal; overflow:visible; text-overflow:clip; word-break:break-word; }
 .po-trend-num { flex:0 0 auto; text-align:right; font-variant-numeric: tabular-nums; color: var(--dsw-alias-label-secondary, #94a3b8); white-space:nowrap; font-size:11px; }
 .po-trend-num b { color: var(--dsw-alias-label-primary, #e5e7eb); }
 .po-badge { padding:0 6px; border-radius:999px; font-size:10px; border:1px solid transparent; white-space:nowrap; }
@@ -141,6 +141,9 @@ window.__ModuleLoader__.load({
 .po-badge.up { color:#f59e0b; background:rgba(245,158,11,.12); border-color:rgba(245,158,11,.35); }
 .po-badge.down { color:#94a3b8; }
 .po-history { display:flex; gap:6px; flex-wrap:wrap; margin:10px 0; }
+.po-datebar { display:flex; align-items:center; gap:8px; margin:12px 0 4px; }
+.po-datebar .po-sub { white-space:nowrap; }
+.po-datesel { padding:3px 7px; font-size:11.5px; max-width:120px; }
 .po-dash { display:grid; grid-template-columns:minmax(0,1fr) 360px; gap:16px; align-items:start; }
 .po-dash-side { position:sticky; top:10px; }
 @media (max-width:1150px) { .po-dash { grid-template-columns:1fr; } .po-dash-side { position:static; } }
@@ -149,12 +152,12 @@ window.__ModuleLoader__.load({
 .po-side-title { font-size:13px; font-weight:650; }
 .po-side-actions { display:flex; gap:6px; margin-top:8px; }
 .po-side-actions .po-btn { flex:1 1 auto; }
-.po-trend-row.compact { padding:6px 3px; gap:6px; }
+.po-trend-row.compact { padding:10px 3px; gap:6px; }
 .po-trend-row.compact .po-trend-repo { font-size:11.5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .po-trend-row.compact .po-trend-repo a { display:inline; }
-.po-trend-row.compact .po-trend-main { overflow:hidden; }
+.po-trend-row.compact .po-trend-main { overflow:visible; min-width:0; }
 .po-trend-row .po-trend-repo { min-width:0; }
-.po-trend-row.compact .po-trend-desc { font-size:10.5px; }
+.po-trend-row.compact .po-trend-desc { font-size:11px; line-height:1.65; margin-top:4px; }
 .po-trend-row.compact .po-trend-rank { width:18px; flex:0 0 18px; font-size:10.5px; }
 .po-trend-row.compact .po-trend-num { font-size:10px; }
 .po-badge.same { color:#38bdf8; border-color:rgba(56,189,248,.35); background:rgba(56,189,248,.12); }
@@ -931,7 +934,7 @@ window.__ModuleLoader__.load({
               h('button', { className: 'po-btn', onClick: () => load(viewing, true, period) }, '重试'),
             )
           : h('div', null,
-              h('div', { className: 'po-trend', style: compact ? { maxHeight: '46vh', overflow: 'auto' } : null },
+              h('div', { className: 'po-trend' },
                 ...items.map((item) => h('div', { key: item.repo, className: 'po-trend-row' + (compact ? ' compact' : '') },
                   h('span', { className: 'po-trend-rank' }, item.rank),
                   h('div', { className: 'po-trend-main' },
@@ -948,14 +951,20 @@ window.__ModuleLoader__.load({
                     item.starsToday ? '+' + nf(item.starsToday) : '—'),
                 )),
               ),
-              h('div', { className: 'po-history' },
-                history.length
-                  ? history.slice(0, 8).map((entry) => h('button', {
-                      key: entry.date,
-                      className: 'po-chip' + (today.date === entry.date ? ' active' : ''),
-                      onClick: () => pickDate(entry.date),
-                    }, entry.date.slice(5)))
-                  : h('span', { className: 'po-sub' }, '还没有历史快照'),
+              h('div', { className: 'po-datebar' },
+                h('span', { className: 'po-sub' }, period === 'weekly' ? '期数' : '日期'),
+                h('select', {
+                  className: 'po-select po-datesel',
+                  value: today.date || '',
+                  onChange: (event) => pickDate(event.target.value),
+                },
+                  ...(history.length ? history : [{ date: today.date, count: null }]).map((entry) => h('option', { key: entry.date, value: entry.date },
+                    period === 'weekly'
+                      ? entry.date.replace(/^\d{4}-/, '')
+                      : entry.date.slice(5) + (entry.date === today.date ? '（最新）' : ''),
+                  )),
+                ),
+                h('span', { className: 'po-sub', style: { marginLeft: 'auto' } }, '共 ' + nf(items.length) + ' 条'),
               ),
               period === 'archive'
                 ? h('div', { style: { display: 'flex', gap: 6, marginBottom: 6 } },
