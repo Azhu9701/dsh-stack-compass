@@ -13,6 +13,16 @@ import { stackFromConfig } from './stack-config.js';
 const REASONING_LEVEL_ORDER = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
 const TIMEOUT_MS = 90_000;
 const MAX_TOKENS = 1200;
+const DEFAULT_MAX_TOKENS = 6000;
+const CEILING_MAX_TOKENS = 16000;
+
+function tokenBudget(config, kind) {
+  const configured = config && config.ai && Number(config.ai.maxTokens);
+  const base = Number.isFinite(configured) && configured > 0
+    ? configured
+    : kind === 'component' ? 4000 : 6000;
+  return { base, retry: Math.min(CEILING_MAX_TOKENS, Math.max(base * 2, 8000)) };
+}
 
 const SYSTEM_PROMPT = [
   '你是资深技术负责人，负责评审依赖升级。',
@@ -153,25 +163,30 @@ async function streamOnce(ctx, route, prompt, systemPrompt, maxTokens) {
   if (finish?.kind === 'error') throw new Error(finish.failure?.message || '模型调用失败');
   const text = (deltas || blocks.join('')).trim();
   if (!text) throw new Error('模型没有返回内容');
-  return text;
+  const reason = finish || {};
+  const truncated = ['length', 'max_tokens', 'maxTokens'].includes(String(reason.kind)) ||
+    ['length', 'max_tokens', 'maxTokens'].includes(String(reason.reason)) ||
+    ['length', 'max_tokens', 'maxTokens'].includes(String(reason.stopReason));
+  return { text, truncated };
 }
 
 // 通用 JSON 提示：生态探索等场景复用同一套模型路由与解析。
 export async function runJsonPrompt(ctx, config, systemPrompt, prompt, options) {
   const route = await resolveModelRoute(ctx, config && config.ai);
   if (!route) throw new Error('没有可用的模型：先在 DSH 里配置一个 LLM 提供方');
+  const budget = tokenBudget(config, 'probe');
   let parsed = null;
   for (let attempt = 0; attempt < 2 && !parsed; attempt += 1) {
-    const text = await streamOnce(
+    const call = await streamOnce(
       ctx,
       route,
-      attempt === 0 ? prompt : prompt + '\n\n上一次输出无法解析为 JSON。这次只输出一个完整 JSON 对象，不要解释。',
+      attempt === 0 ? prompt : prompt + '\n\n上一次输出被截断或无法解析。这次只输出一个完整 JSON 对象，不要解释。',
       systemPrompt,
-      attempt === 0 ? (options && options.maxTokens) : 2400,
+      attempt === 0 ? budget.base : budget.retry,
     );
-    parsed = extractJson(text);
+    parsed = extractJson(call.text);
   }
-  if (!parsed) throw new Error('模型两次都没有返回合法 JSON，换个模型或再试一次');
+  if (!parsed) throw new Error('模型两次都没有返回完整 JSON（可能受模型输出上限限制），换个大额度模型或调大 ai.maxTokens');
   return { parsed, route };
 }
 
@@ -213,14 +228,15 @@ export async function interpretComponent(ctx, config, component) {
 
   const evidence = await evidenceOf(component, stackFromConfig(config));
   const basePrompt = '组件事实（JSON）：\n' + JSON.stringify(factsOf(component, evidence), null, 2);
+  const budget = tokenBudget(config, 'component');
   let parsed = null;
   let lastError = null;
   for (let attempt = 0; attempt < 2 && !parsed; attempt += 1) {
     const prompt = attempt === 0
       ? basePrompt
-      : basePrompt + '\n\n注意：上一次输出要么不是合法 JSON，要么缺少 purpose 字段。这次只输出一个完整 JSON 对象，purpose 必须写清这个技术在本项目里的具体职责。';
-    const text = await streamOnce(ctx, route, prompt, undefined, attempt === 0 ? undefined : 2000);
-    parsed = extractJson(text);
+      : basePrompt + '\n\n注意：上一次输出被截断或不是合法 JSON。这次只输出一个完整 JSON 对象，purpose 必须写清这个技术在本项目里的具体职责。';
+    const call = await streamOnce(ctx, route, prompt, undefined, attempt === 0 ? budget.base : budget.retry);
+    parsed = extractJson(call.text);
     if (!parsed) {
       lastError = new Error('AI 返回内容不是合法 JSON');
       continue;
@@ -330,20 +346,21 @@ export async function interpretOverview(ctx, config, facts) {
   if (!route) throw new Error('没有可用的模型：先在 DSH 里配置一个 LLM 提供方');
 
   const prompt = '技术栈体检事实（JSON）：\n' + JSON.stringify(facts, null, 2);
+  const budget = tokenBudget(config, 'overview');
   let parsed = null;
   for (let attempt = 0; attempt < 2 && !parsed; attempt += 1) {
-    const text = await streamOnce(
+    const call = await streamOnce(
       ctx,
       route,
       attempt === 0
         ? prompt
-        : prompt + '\n\n上一次输出无法解析为 JSON（可能被截断或夹了解释）。这次只输出一个完整的 JSON 对象，不要解释、不要 markdown 代码块。',
+        : prompt + '\n\n上一次输出被截断或无法解析（可能夹了解释）。这次只输出一个完整 JSON 对象，不要解释、不要 markdown 代码块。',
       OVERVIEW_SYSTEM_PROMPT,
-      attempt === 0 ? 2000 : 2600,
+      attempt === 0 ? budget.base : budget.retry,
     );
-    parsed = extractJson(text);
+    parsed = extractJson(call.text);
   }
-  if (!parsed) throw new Error('模型两次都没有返回合法 JSON，换个模型或再试一次');
+  if (!parsed) throw new Error('模型两次都没有返回完整 JSON（可能受模型输出上限限制），换个大额度模型或调大 ai.maxTokens');
 
   const priorities = Array.isArray(parsed.priorities)
     ? parsed.priorities
@@ -421,20 +438,21 @@ export async function recommendTech(ctx, config, facts) {
   if (!route) throw new Error('没有可用的模型：先在 DSH 里配置一个 LLM 提供方');
 
   const prompt = '技术栈与热门榜单（JSON）：\n' + JSON.stringify(facts, null, 2);
+  const budget = tokenBudget(config, 'recommend');
   let parsed = null;
   for (let attempt = 0; attempt < 2 && !parsed; attempt += 1) {
-    const text = await streamOnce(
+    const call = await streamOnce(
       ctx,
       route,
       attempt === 0
         ? prompt
-        : prompt + '\n\n上一次输出无法解析为 JSON。这次只输出一个完整的 JSON 对象，不要解释。',
+        : prompt + '\n\n上一次输出被截断或无法解析。这次只输出一个完整 JSON 对象，不要解释。',
       RECOMMEND_SYSTEM,
-      attempt === 0 ? 1800 : 2400,
+      attempt === 0 ? budget.base : budget.retry,
     );
-    parsed = extractJson(text);
+    parsed = extractJson(call.text);
   }
-  if (!parsed) throw new Error('模型两次都没有返回合法 JSON，换个模型或再试一次');
+  if (!parsed) throw new Error('模型两次都没有返回完整 JSON（可能受模型输出上限限制），换个大额度模型或调大 ai.maxTokens');
 
   const allowed = new Set(facts.trending.items.map((item) => item.repo));
   const recommendations = Array.isArray(parsed.recommendations)

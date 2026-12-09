@@ -97,6 +97,33 @@ test('总览：容忍尾逗号与代码块', async () => {
 
 test('总览：两次都失败才报错', async () => {
   const ctx = fakeScriptedCtx(['不是 JSON', '还不是']);
-  await assert.rejects(() => interpretOverview(ctx, {}, factsOf('3')), /合法 JSON/);
+  await assert.rejects(() => interpretOverview(ctx, {}, factsOf('3')), /JSON/);
   assert.equal(ctx.calls(), 2);
+});
+
+test('输出被截断时用更大额度重试', async () => {
+  const requests = [];
+  const good = { verdict: '第二次完整', priorities: [], patterns: [], leaveAlone: [], note: '' };
+  const ctx = {
+    get(name) {
+      if (name !== 'llm') return undefined;
+      return {
+        listProviders: async () => [{ id: 'p' }],
+        listModels: async () => [{ id: 'm' }],
+        resolveModelInfo: async () => ({ reasoning: { efforts: [] } }),
+        stream: async function* (request) {
+          requests.push(request);
+          const first = requests.length === 1;
+          yield { type: 'text-delta', text: first ? '{"verdict":"写到一半' : JSON.stringify(good) };
+          yield { type: 'finish', reason: first ? { kind: 'length' } : { kind: 'ok' } };
+        },
+      };
+    },
+  };
+  const result = await interpretOverview(ctx, {}, { summary: { total: 1 }, checkedAt: '2026-12-10T00:00:09.000Z', project: { path: '/tmp/trunc' } });
+  assert.equal(result.verdict, '第二次完整');
+  assert.equal(requests.length, 2);
+  assert.ok(requests[0].maxTokens >= 4000, '第一次额度应给足，实际 ' + requests[0].maxTokens);
+  assert.ok(requests[1].maxTokens > requests[0].maxTokens, '重试额度应更大');
+  assert.ok(requests[1].maxTokens <= 16000, '不应超过上限');
 });
