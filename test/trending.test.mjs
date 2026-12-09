@@ -52,3 +52,18 @@ test('isoWeekKey 按 ISO 周计算', async () => {
   assert.equal(isoWeekKey(new Date('2026-01-01T10:00:00')), '2026-W01');
   assert.equal(isoWeekKey(new Date('2026-12-10T10:00:00')), '2026-W50');
 });
+
+test('归档期数目录：从仓库文件树提取全部日期并倒序', async () => {
+  const { archiveDatesFromTree } = await import('../trending.js');
+  const payload = { tree: [
+    { path: '2015/2015-08-18.md' },
+    { path: '2015/2015-08-19.md' },
+    { path: '2026-12-09.md' },
+    { path: '2026-12-08.md' },
+    { path: 'README.md' },
+    { path: 'template/README.md' },
+  ] };
+  const dates = archiveDatesFromTree(payload);
+  assert.deepEqual(dates, ['2026-12-09', '2026-12-08', '2015-08-19', '2015-08-18']);
+  assert.deepEqual(archiveDatesFromTree({}), []);
+});

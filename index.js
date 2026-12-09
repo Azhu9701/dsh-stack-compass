@@ -16,7 +16,7 @@ import path from 'node:path';
 import process from 'node:process';
 import { createLatestCache, findUsageEvidence, scanRoots } from './scanner.js';
 import { interpretComponent, interpretOverview, llmAvailable, overviewFacts, recommendFacts, recommendTech } from './ai.js';
-import { getBonfyArchive, getHistory, getTrending, getWeeklyTrending, listBonfyDates, listWeeklyKeys, readSnapshot } from './trending.js';
+import { getBonfyArchive, getHistory, getTrending, getWeeklyTrending, listArchiveDates, listBonfyDates, listWeeklyKeys, readSnapshot } from './trending.js';
 import { browseDirectories, clearState, confirmProject, parseRepoUrl, prepareProject, readProjectBrief, readState } from './project.js';
 import { stackFromConfig } from './stack-config.js';
 import { translateItems } from './translate.js';
@@ -317,8 +317,14 @@ export function apply(ctx, config) {
           }
           if (period === 'archive') {
             const today = await getBonfyArchive({ date: dateKey, force });
-            const dates = await listBonfyDates(30);
-            sendJson(res, 200, await withTranslation({ today, period, history: dates.map((d) => ({ date: d, count: null })) }));
+            const archive = await listArchiveDates({ force });
+            const list = archive.dates.includes(today.date) ? archive.dates : [today.date, ...archive.dates];
+            sendJson(res, 200, await withTranslation({
+              today,
+              period,
+              history: list.map((d) => ({ date: d, count: null })),
+              archive: { total: archive.dates.length, source: archive.source, error: archive.error || null },
+            }));
             return;
           }
           const history = await getHistory(days);

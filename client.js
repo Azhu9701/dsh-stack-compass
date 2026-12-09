@@ -941,13 +941,28 @@ window.__ModuleLoader__.load({
                   value: today.date || '',
                   onChange: (event) => pickDate(event.target.value),
                 },
-                  ...(history.length ? history : [{ date: today.date, count: null }]).map((entry) => h('option', { key: entry.date, value: entry.date },
-                    period === 'weekly'
-                      ? entry.date.replace(/^\d{4}-/, '')
-                      : entry.date.slice(5) + (entry.date === today.date ? '（最新）' : ''),
-                  )),
+                  period === 'archive'
+                    ? (() => {
+                        const dates = (history.length ? history : [{ date: today.date }]).map((entry) => entry.date);
+                        const byYear = new Map();
+                        for (const date of dates) {
+                          const year = date.slice(0, 4);
+                          if (!byYear.has(year)) byYear.set(year, []);
+                          byYear.get(year).push(date);
+                        }
+                        return Array.from(byYear.entries()).map(([year, list]) => h('optgroup', { key: year, label: year },
+                          ...list.map((date) => h('option', { key: date, value: date }, date.slice(5) + (date === today.date ? '（最新）' : ''))),
+                        ));
+                      })()
+                    : (history.length ? history : [{ date: today.date }]).map((entry) => h('option', { key: entry.date, value: entry.date },
+                        period === 'weekly'
+                          ? entry.date.replace(/^\d{4}-/, '')
+                          : entry.date.slice(5) + (entry.date === today.date ? '（最新）' : ''),
+                      )),
                 ),
-                h('span', { className: 'po-sub', style: { marginLeft: 'auto' } }, '共 ' + nf(items.length) + ' 条'),
+                h('span', { className: 'po-sub', style: { marginLeft: 'auto' } },
+                  data.archive && data.archive.total ? '收录 ' + nf(data.archive.total) + ' 期' : '共 ' + nf(items.length) + ' 条',
+                ),
               ),
               h('div', { className: 'po-trend' },
                 ...items.map((item) => h('div', { key: item.repo, className: 'po-trend-row' + (compact ? ' compact' : '') },

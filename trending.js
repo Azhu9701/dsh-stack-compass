@@ -399,3 +399,70 @@ export async function getBonfyArchive(options) {
   await writeFile(cachedPath, JSON.stringify(snapshot, null, 2), 'utf8');
   return { ...snapshot, cached: false };
 }
+
+// ---------- 归档期数目录：从 bonfy 仓库文件树读全部日期（约 3500 期） ----------
+
+const ARCHIVE_TREE_URL = 'https://api.github.com/repos/bonfy/github-trending/git/trees/master?recursive=1';
+const ARCHIVE_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
+let archiveDatesCache = null;
+
+function archiveCacheFile() {
+  return path.join(trendingDir(), 'archive-dates.json');
+}
+
+export function archiveDatesFromTree(payload) {
+  const tree = payload && Array.isArray(payload.tree) ? payload.tree : [];
+  const dates = new Set();
+  for (const entry of tree) {
+    const file = entry && typeof entry.path === 'string' ? entry.path : '';
+    const match = file.match(/(\d{4}-\d{2}-\d{2})\.md$/);
+    if (match) dates.add(match[1]);
+  }
+  return Array.from(dates).sort().reverse();
+}
+
+export async function listArchiveDates(options) {
+  const opts = options || {};
+  const now = Date.now();
+  if (!opts.force && archiveDatesCache && now - archiveDatesCache.at < ARCHIVE_CACHE_TTL_MS) {
+    return { ...archiveDatesCache.value, cached: true };
+  }
+  if (!opts.force) {
+    try {
+      const raw = JSON.parse(await readFile(await archiveCacheFile(), 'utf8'));
+      if (raw && Array.isArray(raw.dates) && raw.dates.length && now - Date.parse(raw.fetchedAt || 0) < ARCHIVE_CACHE_TTL_MS) {
+        archiveDatesCache = { at: now, value: { dates: raw.dates, source: raw.source || 'bonfy/github-trending', error: null } };
+        return { ...archiveDatesCache.value, cached: true };
+      }
+    } catch {
+      /* 没有缓存文件 */
+    }
+  }
+
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+    let payload;
+    try {
+      const res = await fetch(ARCHIVE_TREE_URL, {
+        signal: controller.signal,
+        headers: { 'user-agent': UA, accept: 'application/vnd.github+json' },
+      });
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      payload = await res.json();
+    } finally {
+      clearTimeout(timer);
+    }
+    const dates = archiveDatesFromTree(payload);
+    if (!dates.length) throw new Error('文件树里没有解析到日期');
+    const value = { dates, source: 'bonfy/github-trending 文件树', error: null };
+    archiveDatesCache = { at: now, value };
+    await mkdir(trendingDir(), { recursive: true });
+    await writeFile(await archiveCacheFile(), JSON.stringify({ fetchedAt: new Date().toISOString(), source: value.source, dates }, null, 2), 'utf8');
+    return { ...value, cached: false };
+  } catch (error) {
+    const local = await listBonfyDates(400);
+    const message = error instanceof Error ? error.message : String(error);
+    return { dates: local, source: '本地已缓存的期数（接口取目录失败）', error: message, cached: false };
+  }
+}
