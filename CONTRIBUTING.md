@@ -38,7 +38,26 @@ pypi: (name, force, cache) => cached(cache, `pypi:${name}`, async () => {
 
 然后在 `scanRoots` 里把对应的组件接到这个源，并在 `gradeComponent` 里决定差距语义（例如 Python 的预发布版本要不要参与比较）。
 
-## 新增一个生态
+## 新增一个生态（首选：声明式适配器）
+
+多数语言只需要在 `adapters.js` 的 `BUILTIN_ADAPTERS` 里加一条规则数据（清单文件名、逐行正则、捕获组、可选区块、上游源），不需要写解析代码：
+
+```js
+{
+  id: 'dart',
+  label: 'Dart / Flutter',
+  upstream: 'none',
+  manifests: ['pubspec.yaml'],
+  rules: [{ pattern: '^\\s{2}([a-z_]+):\\s*([0-9][\\d.]*)', nameGroup: 1, versionGroup: 2,
+            sectionStart: '^dependencies:$', sectionEnd: '^\\w' }],
+}
+```
+
+规则会经过 `validateAdapter` 校验（id 格式、正则编译、长度上限），并必须有 dry-run 测试证明能提取出依赖。需要新的上游源时，在 `LATEST_SOURCES` 里加一个 `(name, force, cache) => { version, source }`，并在适配器的 `upstream` 里引用。
+
+只有在"需要解析锁文件/多行结构"时才写结构化解析器（参考 npm / Cargo 两条路径）。
+
+## 新增一个生态（需要完整解析时）
 
 1. `discover*Projects(root)`：找到项目目录。
 2. `load*Project(root, dir)`：解析清单与锁文件，返回统一结构（`name`、`installed`、`range`、`manifest`、`lockfile`、`depType`、`dependents`、`service`）。

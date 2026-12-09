@@ -15,6 +15,8 @@ window.__ModuleLoader__.load({
     const CONFIRM = '/project-ops/project/confirm';
     const BROWSE = '/project-ops/browse';
     const OVERVIEW = '/project-ops/ai-overview';
+    const PROBE = '/project-ops/ecosystem/probe';
+    const ADAPTERS = '/project-ops/ecosystem/adapters';
     const AI = '/project-ops/ai-interpret';
     const DENSITY_KEY = 'project-ops-density';
 
@@ -433,6 +435,89 @@ window.__ModuleLoader__.load({
       );
     }
 
+    function ProbeModal(props) {
+      const [state, setState] = useState({ status: 'loading' });
+
+      const run = useCallback(async () => {
+        setState({ status: 'loading' });
+        try {
+          const res = await fetch(PROBE, {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ path: props.path }),
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) throw new Error(data.error || 'HTTP ' + res.status);
+          setState({ status: 'done', data });
+        } catch (error) {
+          setState({ status: 'error', error: error && error.message ? error.message : String(error) });
+        }
+      }, [props.path]);
+
+      useEffect(() => { run(); }, [run]);
+
+      async function save() {
+        if (state.status !== 'done') return;
+        setState({ ...state, status: 'saving' });
+        try {
+          const res = await fetch(ADAPTERS, {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ adapter: state.data.adapter }),
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) throw new Error(data.error || 'HTTP ' + res.status);
+          props.onSaved(state.data.adapter);
+        } catch (error) {
+          setState({ status: 'error', error: error && error.message ? error.message : String(error) });
+        }
+      }
+
+      const data = state.status === 'done' || state.status === 'saving' ? state.data : null;
+
+      return h('div', { className: 'po-mask', onClick: props.onClose },
+        h('div', { className: 'po-over', role: 'dialog', 'aria-modal': 'true', onClick: (event) => event.stopPropagation() },
+          h('div', { className: 'head', style: { display: 'flex', alignItems: 'center', gap: 8 } },
+            h('h3', { style: { margin: 0, fontSize: 15 } }, 'AI 探索生态'),
+            data ? h('span', { className: 'po-tag' }, data.adapter.label + ' · ' + data.adapter.upstream) : null,
+            h('span', { style: { marginLeft: 'auto' } }),
+            h('button', { className: 'po-btn', disabled: state.status === 'loading', onClick: run }, state.status === 'loading' ? '探索中…' : '重新探索'),
+            h('button', { className: 'po-btn', onClick: props.onClose }, '关闭'),
+          ),
+          h('div', { className: 'po-note', style: { marginTop: 8 } }, '目标目录：' + props.path),
+          state.status === 'loading' ? h('div', { className: 'po-loading' }, '正在读候选清单并让模型提出适配器，通常 10–30 秒。') : null,
+          state.status === 'error' ? h('div', { className: 'po-alert', style: { marginTop: 10 } }, state.error) : null,
+          data ? h('div', null,
+            h('div', { className: 'po-sec' },
+              h('h4', null, '识别结果'),
+              h('div', { style: { fontSize: 12, lineHeight: 1.7 } },
+                '生态 ' + data.adapter.label + '（' + data.adapter.id + '） · 清单 ' + data.adapter.manifests.join('、') + ' · 上游源 ' + data.adapter.upstream + ' · 提取到 ' + data.total + ' 条依赖'),
+            ),
+            data.matched && data.matched.length
+              ? h('div', { className: 'po-sec' },
+                  h('h4', null, '试跑提取'),
+                  ...data.matched.map((item, i) => h('div', { key: 'm' + i, className: 'prio' },
+                    h('div', { className: 'nm' }, item.file),
+                    h('div', { className: 'why' }, item.deps.map((dep) => dep.name + '@' + (dep.version || '未知')).join('、')),
+                  )),
+                )
+              : null,
+            h('div', { className: 'po-sec' },
+              h('h4', null, '规则'),
+              h('div', { className: 'po-note', style: { marginTop: 0 } }, data.adapter.rules.map((rule) => rule.pattern).join('  ‖  ')),
+            ),
+            h('div', { className: 'po-note' }, '保存后只影响这台机器（~/.dsh/project-ops/adapters.json）；规则先在本地试跑过，提取不到依赖不会保存。'),
+          ) : null,
+          h('div', { className: 'foot', style: { display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 12 } },
+            h('button', { className: 'po-btn', onClick: props.onClose }, '取消'),
+            data ? h('button', { className: 'po-btn primary', disabled: state.status === 'saving', onClick: save }, state.status === 'saving' ? '保存中…' : '保存并重新校验') : null,
+          ),
+        ),
+      );
+    }
+
     function Picker(props) {
       const [mode, setMode] = useState('local');
       const [value, setValue] = useState('');
@@ -440,6 +525,7 @@ window.__ModuleLoader__.load({
       const [error, setError] = useState(null);
       const [preview, setPreview] = useState(null);
       const [browsing, setBrowsing] = useState(false);
+      const [probing, setProbing] = useState(false);
 
       async function prepare(target) {
         const nextValue = typeof target === 'string' ? target : value;
@@ -511,6 +597,9 @@ window.__ModuleLoader__.load({
           mode === 'local'
             ? h('button', { className: 'po-btn', onClick: () => setBrowsing(true) }, '浏览文件夹')
             : null,
+          mode === 'local'
+            ? h('button', { className: 'po-btn', disabled: !value.trim(), onClick: () => setProbing(true) }, 'AI 探索生态')
+            : null,
         ),
         suggestions.length
           ? h('div', { className: 'po-sugg' },
@@ -557,6 +646,16 @@ window.__ModuleLoader__.load({
         h('div', { className: 'po-note' },
           '远程仓库只接受 https 地址（github.com / gitee.com / gitlab.com / codeberg.org），浅克隆到 ~/.dsh/project-ops/repos 下；只读解析，不执行仓库里的任何脚本。',
         ),
+        probing
+          ? h(ProbeModal, {
+              path: value || '',
+              onClose: () => setProbing(false),
+              onSaved: () => {
+                setProbing(false);
+                prepare();
+              },
+            })
+          : null,
         browsing
           ? h(FolderBrowser, {
               start: value || '',

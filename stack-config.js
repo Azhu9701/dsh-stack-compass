@@ -8,7 +8,7 @@ import process from 'node:process';
 
 export const DEFAULT_STACK_CONFIG = {
   // 要扫哪些生态；不在列表里的整段跳过。
-  ecosystems: ['npm', 'cargo'],
+  ecosystems: ['npm', 'cargo', 'go', 'python', 'c'],
   // 各生态的清单文件名（用于发现项目目录）。
   manifests: {
     npm: 'package.json',
@@ -52,6 +52,11 @@ export const DEFAULT_STACK_CONFIG = {
     nvmrc: true,
     // rust-toolchain.toml
     rust: true,
+  },
+  // 声明式适配器：enabled 控制内置的 go / python / c；custom 直接内联自定义适配器。
+  adapters: {
+    enabled: ['go', 'python', 'c'],
+    custom: [],
   },
   // 认得但不是"可比对版本"的项目标记：命中时提示用户这类项目暂不支持版本比对，
   // 而不是笼统说"没找到清单"。可按需增删。

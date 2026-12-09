@@ -118,7 +118,7 @@ function stringList(value, limit = 4) {
     .slice(0, limit);
 }
 
-async function streamOnce(ctx, route, prompt, systemPrompt) {
+async function streamOnce(ctx, route, prompt, systemPrompt, maxTokens) {
   const llm = ctx.get('llm');
   if (!llm?.stream) throw new Error('DSH LLM 服务不可用');
   const effort = await resolveReasoningEffort(ctx, route);
@@ -132,7 +132,7 @@ async function streamOnce(ctx, route, prompt, systemPrompt) {
     messages: [{ role: 'user', content: [{ type: 'text', text: prompt }] }],
     system: systemPrompt || SYSTEM_PROMPT,
     temperature: 0.2,
-    maxTokens: MAX_TOKENS,
+    maxTokens: maxTokens || MAX_TOKENS,
     ...(effort ? { reasoningEffort: effort } : {}),
     signal: timeout,
   })) {
@@ -147,6 +147,16 @@ async function streamOnce(ctx, route, prompt, systemPrompt) {
   const text = (deltas || blocks.join('')).trim();
   if (!text) throw new Error('模型没有返回内容');
   return text;
+}
+
+// 通用 JSON 提示：生态探索等场景复用同一套模型路由与解析。
+export async function runJsonPrompt(ctx, config, systemPrompt, prompt, options) {
+  const route = await resolveModelRoute(ctx, config && config.ai);
+  if (!route) throw new Error('没有可用的模型：先在 DSH 里配置一个 LLM 提供方');
+  const text = await streamOnce(ctx, route, prompt, systemPrompt, options && options.maxTokens);
+  const parsed = extractJson(text);
+  if (!parsed) throw new Error('AI 返回内容不是合法 JSON');
+  return { parsed, route };
 }
 
 const cache = new Map();

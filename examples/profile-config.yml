@@ -37,3 +37,22 @@
         node: true
         rust: true
 # 环境变量 PROJECT_OPS_STACK_CONFIG='{"infra":{"enabled":false}}' 优先级最高
+
+# 5) 声明式适配器：启用/禁用内置生态，或内联自定义规则
+- id: project-ops
+  config:
+    stack:
+      ecosystems: ['npm', 'cargo', 'go', 'python', 'c', 'dart']
+      adapters:
+        enabled: ['go', 'python', 'c']
+        custom:
+          - id: dart
+            label: Dart / Flutter
+            manifests: ['pubspec.yaml']
+            upstream: none
+            rules:
+              - pattern: '^\s{2}([a-z_]+):\s*([0-9][\d.]*)'
+                nameGroup: 1
+                versionGroup: 2
+                sectionStart: '^dependencies:$'
+                sectionEnd: '^\w'

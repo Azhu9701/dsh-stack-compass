@@ -131,3 +131,24 @@ test('overviewFacts 汇总服务分布与最高分组件', async () => {
   assert.ok(facts.topComponents.length <= 15);
   assert.ok(facts.topComponents.every((item) => typeof item.name === 'string'));
 });
+
+test('声明式适配器：go / python / c 从清单提取依赖', async () => {
+  const polyglot = path.join(here, '..', 'fixtures', 'polyglot');
+  const report = await scanRoots({ roots: [polyglot], offline: true });
+  const byEco = (eco) => report.components.filter((c) => c.ecosystem === eco);
+  const go = byEco('go');
+  assert.ok(go.some((c) => c.name === 'github.com/gin-gonic/gin' && c.installed === '1.9.1'), 'go.mod require 应解析出 gin@1.9.1');
+  const py = byEco('python');
+  assert.ok(py.some((c) => c.name === 'flask' && c.installed === '3.0.1'), 'requirements.txt 应解析出 flask');
+  const c = byEco('c');
+  assert.ok(c.some((x) => x.name === 'OpenSSL' && x.installed === '3.0'), 'CMakeLists find_package 应解析出 OpenSSL 3.0');
+  assert.ok(c.every((x) => x.risk === 'unknown'), 'c 没有公开上游源，应标待核验');
+});
+
+test('关闭适配器生态后不再产出 go/python/c 组件', async () => {
+  const { resolveStackConfig } = await import('../stack-config.js');
+  const polyglot = path.join(here, '..', 'fixtures', 'polyglot');
+  const stack = resolveStackConfig({ ecosystems: ['npm'] });
+  const report = await scanRoots({ roots: [polyglot], offline: true, stack });
+  assert.equal(report.components.length, 0);
+});

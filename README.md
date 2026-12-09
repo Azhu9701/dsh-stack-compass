@@ -148,11 +148,40 @@ PROJECT_OPS_STACK_CONFIG='{"infra":{"enabled":false},"toolchains":{"rust":false}
 
 ## 支持的生态与已知限制
 
-- **npm**：`bun.lock`、`package-lock.json` 直接解析；pnpm/yarn 项目回退读 `node_modules` 的实际安装版本（不解析 pnpm-lock/yarn.lock 的完整依赖图）。
-- **Rust**：`Cargo.toml` + `Cargo.lock`，支持 `[dependencies]`、`[dev-dependencies]`、`[build-dependencies]`；不展开 workspace 继承与 target 条件依赖。
-- **镜像**：compose 文件里的 `image:`，识别 postgres、redis、caddy、nginx、minio、rabbitmq 的上游版本；其他镜像标「未接入查询」。
-- **扫描深度**：每个 root 向下 3 层，跳过 `node_modules`、`dist`、`target` 等目录。
-- **私有 registry / 内网包**：暂不支持自定义 registry，查询失败会标待核验。
+**结构化解析**（锁文件语义复杂，单独实现）：
+
+- **npm**：`bun.lock`、`package-lock.json` 直接解析；pnpm/yarn 项目回退读 `node_modules` 的实际安装版本。
+- **Rust**：`Cargo.toml` + `Cargo.lock`，支持依赖/开发/构建依赖；不展开 workspace 继承与 target 条件依赖。
+
+**声明式适配器**（规则是数据，不是代码分支）：
+
+| 生态 | 清单 | 上游源 | 说明 |
+| --- | --- | --- | --- |
+| Go | `go.mod` | Go module proxy | 支持单行 `require`、`require (...)` 块、`// indirect`；伪版本没有比较语义，标待核验 |
+| Python | `requirements.txt`、pyproject（poetry）、`Pipfile` | PyPI | 只认精确 pin（`==1.2.3`）；`>=` 这类范围不猜已装版本 |
+| C / C++ | `conanfile.txt`、`CMakeLists.txt`、`vcpkg.json` | 无 | 只提取能得到版本的条目；C 生态没有公开版本源，一律标待核验 |
+
+**自定义适配器**：`config.stack.adapters.custom` 内联，或落盘到 `~/.dsh/project-ops/adapters.json`。规则形如：
+
+```json
+{
+  "id": "dart",
+  "label": "Dart / Flutter",
+  "manifests": ["pubspec.yaml"],
+  "upstream": "none",
+  "rules": [{
+    "pattern": "^\\s{2}([a-z_]+):\\s*([0-9][\\d.]*)",
+    "nameGroup": 1,
+    "versionGroup": 2,
+    "sectionStart": "^dependencies:$",
+    "sectionEnd": "^\\w"
+  }]
+}
+```
+
+**AI 探索未知生态**：选择页点「AI 探索生态」，模型读候选清单文件后提出上面的适配器 JSON；插件先在本地试跑，提取不到依赖就重试、再失败直接报错，成功才让你确认保存。模型只能产出规则，不能执行代码。
+
+**已知限制**：正则提取不是完整语法解析，复杂写法（多行数组、条件依赖、build tag）可能漏；私有 registry / 内网包暂不支持；C 生态没有上游版本源；扫描深度默认 3 层，可在 `stack.scan.depth` 调。
 
 ## AI 解读
 

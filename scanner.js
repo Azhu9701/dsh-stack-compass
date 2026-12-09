@@ -10,6 +10,7 @@
 import { readFile, readdir, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { DEFAULT_STACK_CONFIG, resolveStackConfig, stackFromConfig } from './stack-config.js';
+import { adaptersFromConfig, parseDependencies } from './adapters.js';
 
 const FETCH_TIMEOUT_MS = 8000;
 const UA = 'dsh-project-ops/1.0 (+https://github.com/aiman-world/dsh-project-ops)';
@@ -717,8 +718,8 @@ export async function scanRoots(options) {
   const errors = [];
   const components = [];
 
+  const ecosystems = Array.isArray(stack.ecosystems) ? stack.ecosystems : [];
   for (const root of roots) {
-    const ecosystems = Array.isArray(stack.ecosystems) ? stack.ecosystems : [];
     const npmProjects = ecosystems.includes('npm') ? await discoverNpmProjects(root, stack) : [];
     const cargoProjects = ecosystems.includes('cargo') ? await discoverCargoProjects(root, stack) : [];
     if (!npmProjects.length && !cargoProjects.length) {
@@ -759,6 +760,50 @@ export async function scanRoots(options) {
     }
   }
 
+  // 声明式生态适配器（go / python / c 及自定义）：按清单发现，按规则提取依赖
+  const adapterList = adaptersFromConfig(stack).filter((a) => !['npm', 'cargo'].includes(a.id) && ecosystems.includes(a.id));
+  for (const root of roots) for (const adapter of adapterList) {
+    const skipSet = new Set(stack.scan.skipDirs);
+    const queue = [{ dir: root, depth: 0 }];
+    while (queue.length) {
+      const { dir, depth } = queue.shift();
+      let manifestName = null;
+      let text = null;
+      try {
+        const names = await readdir(dir);
+        manifestName = adapter.manifests.find((file) => names.includes(file)) || null;
+        if (manifestName) text = await readFile(path.join(dir, manifestName), 'utf8');
+      } catch {
+        /* 读不了就跳过 */
+      }
+      if (text !== null) {
+        const rel = path.relative(root, dir) || '.';
+        const manifestRel = path.posix.join(rel === '.' ? '' : rel, manifestName);
+        const deps = parseDependencies(text, adapter);
+        for (const dep of deps) {
+          components.push({
+            id: `${adapter.id}:${root}:${manifestRel}:${dep.name}`,
+            ecosystem: adapter.id,
+            root,
+            name: dep.name,
+            range: null,
+            installed: dep.version,
+            rangeMatched: null,
+            manifest: manifestRel,
+            lockfile: manifestRel,
+            depType: dep.depType === 'dev' ? 'dev' : 'prod',
+            dependents: 0,
+            service: rel === '.' ? rootNameOf(root) : rel,
+          });
+        }
+      }
+      if (depth >= stack.scan.depth) continue;
+      for (const child of await listDirs(dir, skipSet)) queue.push({ dir: child, depth: depth + 1 });
+    }
+  }
+
+  const adapterById = new Map(adaptersFromConfig(stack).map((a) => [a.id, a]));
+
   // 上游查询（offline 模式下跳过，便于 CI 与单测）
   const latestByKey = new Map();
   if (!offline) {
@@ -768,15 +813,32 @@ export async function scanRoots(options) {
     await pool(uniq(components.filter((c) => c.ecosystem === 'cargo').map((c) => c.name)), 8, async (name) => {
       latestByKey.set('cargo:' + name, await LATEST_SOURCES.cargo(name, force, cache));
     });
+    const upstreamGroups = new Map();
+    for (const component of components) {
+      const adapter = adapterById.get(component.ecosystem);
+      if (!adapter || adapter.upstream === 'none') continue;
+      const key = adapter.upstream + ':' + component.name;
+      if (!upstreamGroups.has(key)) upstreamGroups.set(key, { source: adapter.upstream, name: component.name });
+    }
+    await pool(Array.from(upstreamGroups.values()), 8, async (item) => {
+      const loader = LATEST_SOURCES[item.source];
+      if (!loader) return;
+      latestByKey.set(item.source + ':' + item.name, await loader(item.name, force, cache));
+    });
   }
 
   for (const component of components) {
     let latest = {};
     if (!offline) {
+    const adapter = adapterById.get(component.ecosystem);
     if (component.ecosystem === 'npm') {
       latest = latestByKey.get('npm:' + component.name) || {};
     } else if (component.ecosystem === 'cargo') {
       latest = latestByKey.get('cargo:' + component.name) || {};
+    } else if (adapter && adapter.upstream === 'none') {
+      latest = { version: null, source: adapter.label, error: '该生态没有公开的版本源，暂不做版本比对' };
+    } else if (adapter && latestByKey.has(adapter.upstream + ':' + component.name)) {
+      latest = latestByKey.get(adapter.upstream + ':' + component.name) || {};
     } else if (component.ecosystem === 'infra' && component.infraProduct) {
       const eol = await LATEST_SOURCES.endoflife(component.infraProduct, force, cache);
       latest = eol.ok && eol.latest

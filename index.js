@@ -18,6 +18,7 @@ import { createLatestCache, scanRoots } from './scanner.js';
 import { interpretComponent, interpretOverview, llmAvailable, overviewFacts } from './ai.js';
 import { browseDirectories, clearState, confirmProject, parseRepoUrl, prepareProject, readState } from './project.js';
 import { stackFromConfig } from './stack-config.js';
+import { loadUserAdapters, probeEcosystem, removeUserAdapter, saveUserAdapter } from './ai-discover.js';
 
 export const inject = ['webServer'];
 
@@ -25,6 +26,8 @@ const PROJECT_ROUTE = '/project-ops/project';
 const PREPARE_ROUTE = '/project-ops/project/prepare';
 const CONFIRM_ROUTE = '/project-ops/project/confirm';
 const BROWSE_ROUTE = '/project-ops/browse';
+const PROBE_ROUTE = '/project-ops/ecosystem/probe';
+const ADAPTERS_ROUTE = '/project-ops/ecosystem/adapters';
 const OVERVIEW_ROUTE = '/project-ops/ai-overview';
 const REPORT_ROUTE = '/project-ops/stack-report';
 const AI_ROUTE = '/project-ops/ai-interpret';
@@ -71,7 +74,13 @@ function suggestionsOf(config) {
 }
 
 export function apply(ctx, config) {
-  const stack = stackFromConfig(config);
+  // 每次请求重新合并：自定义适配器可能刚被 AI 探索保存，不必重启插件
+  const currentStack = async () => {
+    const base = stackFromConfig(config);
+    const extra = await loadUserAdapters();
+    const custom = Array.isArray(base.adapters && base.adapters.custom) ? base.adapters.custom : [];
+    return { ...base, adapters: { ...(base.adapters || {}), custom: [...custom, ...extra] } };
+  };
   ctx.effect(() =>
     ctx.webServer.register({
       kind: 'exact',
@@ -107,7 +116,7 @@ export function apply(ctx, config) {
         }
         try {
           const body = await jsonBody(req);
-          const preview = await prepareProject(body, config);
+          const preview = await prepareProject(body, { ...config, stack: await currentStack() });
           sendJson(res, 200, preview);
         } catch (error) {
           sendJson(res, 400, {
@@ -131,7 +140,7 @@ export function apply(ctx, config) {
         }
         try {
           const body = await jsonBody(req);
-          const project = await confirmProject(body);
+          const project = await confirmProject(body, { ...config, stack: await currentStack() });
           sendJson(res, 200, { project });
         } catch (error) {
           sendJson(res, 400, { error: error instanceof Error ? error.message : String(error) });
@@ -180,7 +189,7 @@ export function apply(ctx, config) {
           return;
         }
         try {
-          const report = await scanRoots({ roots: [state.project.path], cache: latestCache, stack });
+          const report = await scanRoots({ roots: [state.project.path], cache: latestCache, stack: await currentStack() });
           const facts = overviewFacts({ ...report, project: state.project });
           const result = await interpretOverview(ctx, config, facts);
           sendJson(res, 200, result);
@@ -213,7 +222,7 @@ export function apply(ctx, config) {
           force = false;
         }
         try {
-          const report = await scanRoots({ roots: [state.project.path], force, cache: latestCache, stack });
+          const report = await scanRoots({ roots: [state.project.path], force, cache: latestCache, stack: await currentStack() });
           sendJson(res, 200, {
             ...report,
             project: state.project,
@@ -221,6 +230,68 @@ export function apply(ctx, config) {
           });
         } catch (error) {
           sendJson(res, 500, { error: 'scan-failed: ' + (error instanceof Error ? error.message : String(error)) });
+        }
+      },
+    }),
+  );
+
+  ctx.effect(() =>
+    ctx.webServer.register({
+      kind: 'exact',
+      path: PROBE_ROUTE,
+      handler: async (req, res) => {
+        if (req.method !== 'POST') {
+          sendJson(res, 405, { error: 'method-not-allowed' });
+          return;
+        }
+        if (!llmAvailable(ctx)) {
+          sendJson(res, 503, { error: '没有可用的模型：先在 DSH 里配置一个 LLM 提供方' });
+          return;
+        }
+        try {
+          const body = await jsonBody(req);
+          const state = await readState();
+          const target = typeof body.path === 'string' && body.path ? body.path : state.project && state.project.path;
+          if (!target) throw new Error('先选一个项目目录，或传入 path');
+          const result = await probeEcosystem(ctx, config, path.resolve(target));
+          sendJson(res, 200, result);
+        } catch (error) {
+          sendJson(res, 400, { error: error instanceof Error ? error.message : String(error) });
+        }
+      },
+    }),
+  );
+
+  ctx.effect(() =>
+    ctx.webServer.register({
+      kind: 'exact',
+      path: ADAPTERS_ROUTE,
+      handler: async (req, res) => {
+        if (req.method === 'GET') {
+          sendJson(res, 200, { adapters: await loadUserAdapters() });
+          return;
+        }
+        if (req.method === 'DELETE') {
+          try {
+            const url = new URL(req.url || '/', 'http://127.0.0.1');
+            const id = url.searchParams.get('id') || '';
+            if (!id) throw new Error('缺少 id');
+            sendJson(res, 200, { adapters: await removeUserAdapter(id) });
+          } catch (error) {
+            sendJson(res, 400, { error: error instanceof Error ? error.message : String(error) });
+          }
+          return;
+        }
+        if (req.method !== 'POST') {
+          sendJson(res, 405, { error: 'method-not-allowed' });
+          return;
+        }
+        try {
+          const body = await jsonBody(req);
+          const saved = await saveUserAdapter(body && body.adapter);
+          sendJson(res, 200, saved);
+        } catch (error) {
+          sendJson(res, 400, { error: error instanceof Error ? error.message : String(error) });
         }
       },
     }),
