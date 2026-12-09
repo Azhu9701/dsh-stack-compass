@@ -74,6 +74,6 @@
   ],
   "repository": {
     "type": "git",
-    "url": "https://github.com/Azhu9701/dsh-stack-compass.git"
+    "url": "git+https://github.com/Azhu9701/dsh-stack-compass.git"
   }
 }
