@@ -19,6 +19,7 @@ import { interpretComponent, interpretOverview, llmAvailable, overviewFacts, rec
 import { getBonfyArchive, getHistory, getTrending, getWeeklyTrending, listBonfyDates, listWeeklyKeys, readSnapshot } from './trending.js';
 import { browseDirectories, clearState, confirmProject, parseRepoUrl, prepareProject, readState } from './project.js';
 import { stackFromConfig } from './stack-config.js';
+import { translateItems } from './translate.js';
 import { loadUserAdapters, probeEcosystem, removeUserAdapter, saveUserAdapter } from './ai-discover.js';
 
 export const inject = ['webServer'];
@@ -78,6 +79,16 @@ function suggestionsOf(config) {
 
 export function apply(ctx, config) {
   // 每次请求重新合并：自定义适配器可能刚被 AI 探索保存，不必重启插件
+  const withTranslation = async (payload) => {
+    if (!payload || !payload.today) return payload;
+    const result = await translateItems(ctx, payload.today.items);
+    return {
+      ...payload,
+      today: { ...payload.today, items: result.items },
+      translation: { available: result.available, translated: result.translated, errors: result.errors },
+    };
+  };
+
   const currentStack = async () => {
     const base = stackFromConfig(config);
     const extra = await loadUserAdapters();
@@ -256,13 +267,13 @@ export function apply(ctx, config) {
           if (period === 'weekly') {
             const today = await getWeeklyTrending({ force });
             const weeks = await listWeeklyKeys(12);
-            sendJson(res, 200, { today, period, history: weeks.map((k) => ({ date: k, count: null })) });
+            sendJson(res, 200, await withTranslation({ today, period, history: weeks.map((k) => ({ date: k, count: null })) }));
             return;
           }
           if (period === 'archive') {
             const today = await getBonfyArchive({ date: dateKey, force });
             const dates = await listBonfyDates(30);
-            sendJson(res, 200, { today, period, history: dates.map((d) => ({ date: d, count: null })) });
+            sendJson(res, 200, await withTranslation({ today, period, history: dates.map((d) => ({ date: d, count: null })) }));
             return;
           }
           const history = await getHistory(days);
@@ -272,11 +283,11 @@ export function apply(ctx, config) {
               sendJson(res, 404, { error: '没有 ' + dateKey + ' 的快照' });
               return;
             }
-            sendJson(res, 200, { today: snapshot, history, viewing: dateKey });
+            sendJson(res, 200, await withTranslation({ today: snapshot, history, viewing: dateKey }));
             return;
           }
           const today = await getTrending({ force });
-          sendJson(res, 200, { today, history });
+          sendJson(res, 200, await withTranslation({ today, history }));
         } catch (error) {
           sendJson(res, 502, { error: 'trending-failed: ' + (error instanceof Error ? error.message : String(error)) });
         }
