@@ -343,3 +343,84 @@ export async function interpretOverview(ctx, config, facts) {
   overviewCache.set(key, result);
   return { ...result, cached: false };
 }
+
+// ---------- AI 先进技术推荐：基于当前技术栈 + 热门榜单 ----------
+
+const RECOMMEND_SYSTEM = [
+  '你是工程负责人，要根据"当前技术栈"与"GitHub 热门榜单（含连续上榜天数）"给出先进技术推荐。',
+  '硬性约束：只允许推荐榜单 items 里出现的仓库；stars/增长只能引用给定数字，禁止编造 star 数、排名或趋势；没有适合的就少推。',
+  '每条推荐都要回答三件事：为什么适合我们这个栈、证据是什么（榜单数字）、第一步怎么小成本试水（不要立刻替换核心组件）。',
+  '只输出严格 JSON：{"recommendations":[{"repo":"owner/name","why":"结合我们栈的用途","evidence":"榜单数字","risk":"引入风险","action":"第一步"}],"verdict":"1-2 句整体判断","note":"没覆盖或不确定之处"}',
+  'recommendations 2-5 条，中文。',
+].join('\n');
+
+export function recommendFacts(report, trending) {
+  const components = Array.isArray(report.components) ? report.components : [];
+  const byEco = {};
+  for (const component of components) {
+    byEco[component.ecosystem] = (byEco[component.ecosystem] || 0) + 1;
+  }
+  const notable = components
+    .slice()
+    .sort((a, b) => b.score - a.score)
+    .slice(0, 12)
+    .map((c) => ({ name: c.name, ecosystem: c.ecosystem, service: c.service, installed: c.installed, latest: c.latest, risk: c.risk }));
+  const items = Array.isArray(trending && trending.items) ? trending.items.slice(0, 40).map((item) => ({
+    repo: item.repo,
+    language: item.language,
+    stars: item.stars,
+    starsToday: item.starsToday,
+    isNew: !!item.isNew,
+    rankChange: item.rankChange,
+    description: item.description ? String(item.description).slice(0, 140) : null,
+  })) : [];
+  return {
+    project: report.project ? { name: report.project.name, path: report.project.path } : null,
+    checkedAt: report.checkedAt,
+    stack: { summary: report.summary, ecosystems: byEco, notable },
+    trending: { date: trending && trending.date, source: trending && trending.source, items },
+  };
+}
+
+export async function recommendTech(ctx, config, facts) {
+  if (!facts || !facts.trending || !Array.isArray(facts.trending.items) || !facts.trending.items.length) {
+    throw new Error('热门榜单还没有数据，先刷新榜单');
+  }
+  const key = 'rec:' + (facts.project ? facts.project.path : '') + ':' + facts.trending.date + ':' + facts.trending.items.length;
+  const hit = recommendCache.get(key);
+  if (hit) return { ...hit, cached: true };
+
+  const route = await resolveModelRoute(ctx, config && config.ai);
+  if (!route) throw new Error('没有可用的模型：先在 DSH 里配置一个 LLM 提供方');
+
+  const prompt = '技术栈与热门榜单（JSON）：\n' + JSON.stringify(facts, null, 2);
+  const text = await streamOnce(ctx, route, prompt, RECOMMEND_SYSTEM, 1800);
+  const parsed = extractJson(text);
+  if (!parsed) throw new Error('AI 返回内容不是合法 JSON');
+
+  const allowed = new Set(facts.trending.items.map((item) => item.repo));
+  const recommendations = Array.isArray(parsed.recommendations)
+    ? parsed.recommendations
+        .filter((item) => item && typeof item.repo === 'string' && allowed.has(item.repo))
+        .slice(0, 5)
+    : [];
+  if (!recommendations.length) throw new Error('AI 推荐的仓库不在榜单里，已拒绝（防止编造）');
+
+  const result = {
+    recommendations: recommendations.map((item) => ({
+      repo: item.repo,
+      why: typeof item.why === 'string' ? item.why.trim().slice(0, 400) : '',
+      evidence: typeof item.evidence === 'string' ? item.evidence.trim().slice(0, 200) : '',
+      risk: typeof item.risk === 'string' ? item.risk.trim().slice(0, 200) : '',
+      action: typeof item.action === 'string' ? item.action.trim().slice(0, 300) : '',
+    })),
+    verdict: typeof parsed.verdict === 'string' ? parsed.verdict.trim().slice(0, 800) : '',
+    note: typeof parsed.note === 'string' ? parsed.note.trim().slice(0, 400) : '',
+    model: route,
+    generatedAt: new Date().toISOString(),
+  };
+  recommendCache.set(key, result);
+  return { ...result, cached: false };
+}
+
+const recommendCache = new Map();

@@ -15,7 +15,8 @@
 import path from 'node:path';
 import process from 'node:process';
 import { createLatestCache, scanRoots } from './scanner.js';
-import { interpretComponent, interpretOverview, llmAvailable, overviewFacts } from './ai.js';
+import { interpretComponent, interpretOverview, llmAvailable, overviewFacts, recommendFacts, recommendTech } from './ai.js';
+import { getHistory, getTrending, readSnapshot } from './trending.js';
 import { browseDirectories, clearState, confirmProject, parseRepoUrl, prepareProject, readState } from './project.js';
 import { stackFromConfig } from './stack-config.js';
 import { loadUserAdapters, probeEcosystem, removeUserAdapter, saveUserAdapter } from './ai-discover.js';
@@ -28,6 +29,8 @@ const CONFIRM_ROUTE = '/project-ops/project/confirm';
 const BROWSE_ROUTE = '/project-ops/browse';
 const PROBE_ROUTE = '/project-ops/ecosystem/probe';
 const ADAPTERS_ROUTE = '/project-ops/ecosystem/adapters';
+const TRENDING_ROUTE = '/project-ops/trending';
+const RECOMMEND_ROUTE = '/project-ops/ai-recommend';
 const OVERVIEW_ROUTE = '/project-ops/ai-overview';
 const REPORT_ROUTE = '/project-ops/stack-report';
 const AI_ROUTE = '/project-ops/ai-interpret';
@@ -230,6 +233,72 @@ export function apply(ctx, config) {
           });
         } catch (error) {
           sendJson(res, 500, { error: 'scan-failed: ' + (error instanceof Error ? error.message : String(error)) });
+        }
+      },
+    }),
+  );
+
+  ctx.effect(() =>
+    ctx.webServer.register({
+      kind: 'exact',
+      path: TRENDING_ROUTE,
+      handler: async (req, res) => {
+        if (req.method !== 'GET') {
+          sendJson(res, 405, { error: 'method-not-allowed' });
+          return;
+        }
+        try {
+          const url = new URL(req.url || '/', 'http://127.0.0.1');
+          const force = url.searchParams.get('force') === '1';
+          const days = Number(url.searchParams.get('days') || 7);
+          const dateKey = url.searchParams.get('date') || '';
+          const history = await getHistory(days);
+          if (/^\d{4}-\d{2}-\d{2}$/.test(dateKey)) {
+            const snapshot = await readSnapshot(dateKey);
+            if (!snapshot) {
+              sendJson(res, 404, { error: '没有 ' + dateKey + ' 的快照' });
+              return;
+            }
+            sendJson(res, 200, { today: snapshot, history, viewing: dateKey });
+            return;
+          }
+          const today = await getTrending({ force });
+          sendJson(res, 200, { today, history });
+        } catch (error) {
+          sendJson(res, 502, { error: 'trending-failed: ' + (error instanceof Error ? error.message : String(error)) });
+        }
+      },
+    }),
+  );
+
+  ctx.effect(() =>
+    ctx.webServer.register({
+      kind: 'exact',
+      path: RECOMMEND_ROUTE,
+      handler: async (req, res) => {
+        if (req.method !== 'POST') {
+          sendJson(res, 405, { error: 'method-not-allowed' });
+          return;
+        }
+        if (!llmAvailable(ctx)) {
+          sendJson(res, 503, { error: '没有可用的模型：先在 DSH 里配置一个 LLM 提供方' });
+          return;
+        }
+        const state = await readState();
+        if (!state.project || typeof state.project.path !== 'string') {
+          sendJson(res, 409, { error: 'no-project' });
+          return;
+        }
+        try {
+          const [report, trending] = await Promise.all([
+            scanRoots({ roots: [state.project.path], cache: latestCache, stack: await currentStack() }),
+            getTrending({ force: false }),
+          ]);
+          const facts = recommendFacts({ ...report, project: state.project }, trending);
+          const result = await recommendTech(ctx, config, facts);
+          sendJson(res, 200, { ...result, trendingDate: trending.date, trendingSource: trending.source });
+        } catch (error) {
+          sendJson(res, 502, { error: error instanceof Error ? error.message : String(error) });
         }
       },
     }),

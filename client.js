@@ -17,6 +17,8 @@ window.__ModuleLoader__.load({
     const OVERVIEW = '/project-ops/ai-overview';
     const PROBE = '/project-ops/ecosystem/probe';
     const ADAPTERS = '/project-ops/ecosystem/adapters';
+    const TRENDING = '/project-ops/trending';
+    const RECOMMEND = '/project-ops/ai-recommend';
     const AI = '/project-ops/ai-interpret';
     const DENSITY_KEY = 'project-ops-density';
 
@@ -113,6 +115,24 @@ window.__ModuleLoader__.load({
 .po-sugg { display:flex; gap:6px; flex-wrap:wrap; margin:8px 0 0; }
 .po-sugg button { border:1px dashed var(--dsw-alias-border-l1, rgba(148,163,184,.3)); background:transparent; color: var(--dsw-alias-label-secondary, #94a3b8); border-radius:6px; padding:3px 8px; font-size:11px; cursor:pointer; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
 .po-sugg button:hover { border-color: var(--dsw-alias-brand-primary, #3b82f6); color: inherit; }
+.po-nav { display:flex; gap:6px; }
+.po-nav .po-chip { font-size:12px; }
+.po-trend { border-top:1px solid var(--dsw-alias-border-l1, rgba(148,163,184,.14)); }
+.po-trend-row { display:flex; align-items:center; gap:9px; padding:8px 6px; border-bottom:1px solid var(--dsw-alias-border-l1, rgba(148,163,184,.1)); font-size:12px; }
+.po-trend-row:hover { background: var(--dsw-alias-bg-layer-2, rgba(148,163,184,.06)); }
+.po-trend-rank { width:22px; text-align:right; font-variant-numeric: tabular-nums; color: var(--dsw-alias-label-secondary, #94a3b8); }
+.po-trend-main { flex:1 1 auto; min-width:0; }
+.po-trend-repo { font-weight:650; word-break:break-all; }
+.po-trend-repo a { color: inherit; text-decoration:none; }
+.po-trend-repo a:hover { text-decoration:underline; }
+.po-trend-desc { font-size:11px; color: var(--dsw-alias-label-secondary, #94a3b8); margin-top:2px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.po-trend-num { text-align:right; font-variant-numeric: tabular-nums; color: var(--dsw-alias-label-secondary, #94a3b8); white-space:nowrap; font-size:11px; }
+.po-trend-num b { color: var(--dsw-alias-label-primary, #e5e7eb); }
+.po-badge { padding:0 6px; border-radius:999px; font-size:10px; border:1px solid transparent; white-space:nowrap; }
+.po-badge.new { color:#22c55e; background:rgba(34,197,94,.12); border-color:rgba(34,197,94,.35); }
+.po-badge.up { color:#f59e0b; background:rgba(245,158,11,.12); border-color:rgba(245,158,11,.35); }
+.po-badge.down { color:#94a3b8; }
+.po-history { display:flex; gap:6px; flex-wrap:wrap; margin:10px 0; }
 .po-browse { width:min(640px,100%); max-height:82vh; overflow:auto; background: var(--dsw-alias-bg-layer-1, #111827); border:1px solid var(--dsw-alias-border-l2, rgba(148,163,184,.25)); border-radius:13px; padding:15px 17px; box-shadow:0 26px 64px rgba(0,0,0,.4); }
 .po-browse .bar { display:flex; gap:8px; align-items:center; margin-bottom:8px; }
 .po-browse .path { flex:1 1 auto; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size:11.5px; color: var(--dsw-alias-label-secondary, #94a3b8); word-break:break-all; }
@@ -673,6 +693,136 @@ window.__ModuleLoader__.load({
       );
     }
 
+    function RecommendModal(props) {
+      const [state, setState] = useState({ status: 'loading' });
+
+      const run = useCallback(async () => {
+        setState({ status: 'loading' });
+        try {
+          const res = await fetch(RECOMMEND, { method: 'POST', credentials: 'same-origin' });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) throw new Error(data.error || 'HTTP ' + res.status);
+          setState({ status: 'done', data });
+        } catch (error) {
+          setState({ status: 'error', error: error && error.message ? error.message : String(error) });
+        }
+      }, []);
+
+      useEffect(() => { run(); }, [run]);
+      const data = state.status === 'done' ? state.data : null;
+
+      return h('div', { className: 'po-mask', onClick: props.onClose },
+        h('div', { className: 'po-over', role: 'dialog', 'aria-modal': 'true', onClick: (event) => event.stopPropagation() },
+          h('div', { className: 'head', style: { display: 'flex', alignItems: 'center', gap: 8 } },
+            h('h3', { style: { margin: 0, fontSize: 15 } }, '先进技术推荐'),
+            data ? h('span', { className: 'po-tag' }, (data.model ? data.model.provider + '/' + data.model.model : '') + (data.cached ? ' · 缓存' : '')) : null,
+            h('span', { style: { marginLeft: 'auto' } }),
+            h('button', { className: 'po-btn', disabled: state.status === 'loading', onClick: run }, state.status === 'loading' ? '分析中…' : '重新推荐'),
+            h('button', { className: 'po-btn', onClick: props.onClose }, '关闭'),
+          ),
+          state.status === 'loading' ? h('div', { className: 'po-loading' }, '正在结合你的技术栈与今日榜单做推荐，通常 15–40 秒。') : null,
+          state.status === 'error' ? h('div', { className: 'po-alert', style: { marginTop: 10 } }, state.error) : null,
+          data ? h('div', null,
+            data.verdict ? h('div', { className: 'po-sec' }, h('h4', null, '整体判断'), h('div', { style: { fontSize: 12.5, lineHeight: 1.7 } }, data.verdict)) : null,
+            ...data.recommendations.map((item, index) => h('div', { key: item.repo, className: 'prio' },
+              h('div', { className: 'nm' }, (index + 1) + '. ' + item.repo),
+              item.why ? h('div', { className: 'why' }, item.why) : null,
+              item.evidence ? h('div', { className: 'act' }, '证据：' + item.evidence) : null,
+              item.risk ? h('div', { className: 'act' }, '风险：' + item.risk) : null,
+              item.action ? h('div', { className: 'act' }, '第一步：' + item.action) : null,
+            )),
+            data.note ? h('div', { className: 'po-note' }, '说明：' + data.note) : null,
+            h('div', { className: 'po-note' }, '推荐只从当日榜单里选，数字来自榜单快照；是否采用仍要自己评估。'),
+          ) : null,
+        ),
+      );
+    }
+
+    function TrendingView(props) {
+      const [state, setState] = useState({ loading: true, error: '', data: null });
+      const [viewing, setViewing] = useState('');
+      const [recommendOpen, setRecommendOpen] = useState(false);
+
+      const load = useCallback(async (dateKey, force) => {
+        setState((prev) => ({ ...prev, loading: true, error: '' }));
+        try {
+          const query = [];
+          if (dateKey) query.push('date=' + encodeURIComponent(dateKey));
+          if (force) query.push('force=1');
+          const res = await fetch(TRENDING + (query.length ? '?' + query.join('&') : ''), { credentials: 'same-origin', cache: 'no-store' });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) throw new Error(data.error || 'HTTP ' + res.status);
+          setState({ loading: false, error: '', data });
+        } catch (error) {
+          setState({ loading: false, error: error && error.message ? error.message : String(error), data: null });
+        }
+      }, []);
+
+      useEffect(() => { load('', false); }, [load]);
+
+      function pickDate(dateKey) {
+        setViewing(dateKey);
+        load(dateKey, false);
+      }
+
+      if (state.loading) return h('div', { className: 'po-loading' }, '正在读取热门榜单…');
+      if (state.error) return h('div', null,
+        h('div', { className: 'po-alert' }, state.error),
+        h('button', { className: 'po-btn', onClick: () => load(viewing, true) }, '重试'),
+      );
+
+      const data = state.data || {};
+      const today = data.today || {};
+      const items = Array.isArray(today.items) ? today.items : [];
+      const history = Array.isArray(data.history) ? data.history : [];
+      const isPast = !!viewing && today.date === viewing;
+
+      return h('div', null,
+        h('div', { className: 'po-toolbar' },
+          h('div', { style: { fontSize: 12 } },
+            h('b', null, today.date || '—'),
+            h('span', { className: 'po-sub', style: { marginLeft: 8 } }, today.source || ''),
+            today.cached ? h('span', { className: 'po-tag', style: { marginLeft: 8 } }, '今日快照') : null,
+            today.fallbackFrom ? h('span', { className: 'po-tag', style: { marginLeft: 8 } }, '页面抓取失败，已退回 API') : null,
+          ),
+          h('span', { style: { marginLeft: 'auto' } }),
+          h('button', { className: 'po-btn', disabled: !props.hasProject, title: props.hasProject ? '' : '先在技术栈页确认项目', onClick: () => setRecommendOpen(true) }, 'AI 推荐先进技术'),
+          h('button', { className: 'po-btn', onClick: () => { setViewing(''); load('', true); } }, '刷新榜单'),
+        ),
+        h('div', { className: 'po-history' },
+          h('span', { className: 'po-sub' }, '回看：'),
+          history.length
+            ? history.map((entry) => h('button', {
+                key: entry.date,
+                className: 'po-chip' + (today.date === entry.date ? ' active' : ''),
+                onClick: () => pickDate(entry.date),
+              }, entry.date.slice(5), h('span', { className: 'c' }, String(entry.count))))
+            : h('span', { className: 'po-sub' }, '还没有历史快照，明天起每天一份'),
+        ),
+        h('div', { className: 'po-trend' },
+          ...items.map((item) => h('div', { key: item.repo, className: 'po-trend-row' },
+            h('span', { className: 'po-trend-rank' }, item.rank),
+            h('div', { className: 'po-trend-main' },
+              h('div', { className: 'po-trend-repo' },
+                h('a', { href: item.url, target: '_blank', rel: 'noreferrer' }, item.repo),
+                item.isNew ? h('span', { className: 'po-badge new', style: { marginLeft: 6 } }, '新上榜') : null,
+                item.rankChange > 0 ? h('span', { className: 'po-badge up', style: { marginLeft: 6 } }, '↑' + item.rankChange) : null,
+                item.rankChange < 0 ? h('span', { className: 'po-badge down', style: { marginLeft: 6 } }, '↓' + Math.abs(item.rankChange)) : null,
+              ),
+              h('div', { className: 'po-trend-desc', title: item.description || '' }, (item.description || '—')),
+            ),
+            h('span', { className: 'po-trend-num' }, item.language || '—'),
+            h('span', { className: 'po-trend-num' }, h('b', null, nf(item.stars)), ' star'),
+            h('span', { className: 'po-trend-num', style: { color: '#22c55e' } }, item.starsToday ? '+' + nf(item.starsToday) + ' 今日' : '—'),
+          )),
+        ),
+        h('div', { className: 'po-note' },
+          '每天最多抓取一次（10 分钟内强制刷新会复用）；快照按日期存在 ~/.dsh/project-ops/trending。回看只能看已有快照，不会用今天的数据冒充过去。',
+        ),
+        recommendOpen ? h(RecommendModal, { onClose: () => setRecommendOpen(false) }) : null,
+      );
+    }
+
     function Panel() {
       const [phase, setPhase] = useState('boot');
       const [project, setProject] = useState({ data: null, suggestions: [] });
@@ -685,6 +835,7 @@ window.__ModuleLoader__.load({
       const [hideQuiet, setHideQuiet] = useState(true);
       const [detail, setDetail] = useState(null);
       const [overviewOpen, setOverviewOpen] = useState(false);
+      const [view, setView] = useState('radar');
       const [density, setDensity] = useState(() => {
         try {
           return window.localStorage.getItem(DENSITY_KEY) === 'comfy' ? 'comfy' : 'compact';
@@ -839,16 +990,22 @@ window.__ModuleLoader__.load({
                   : '未选择项目'),
             ),
           ),
+          h('div', { className: 'po-nav' },
+            h('button', { className: 'po-chip' + (view === 'radar' ? ' active' : ''), onClick: () => setView('radar') }, '技术栈雷达'),
+            h('button', { className: 'po-chip' + (view === 'trending' ? ' active' : ''), onClick: () => setView('trending') }, '热门榜'),
+          ),
           h('div', { className: 'po-head-right' },
-            h('span', { className: 'po-sub' }, '检查于 ' + fmtTime(data.checkedAt)),
-            h('button', { className: 'po-btn', title: density === 'compact' ? '切换到舒适卡片' : '切换到紧凑卡片', onClick: () => switchDensity(density === 'compact' ? 'comfy' : 'compact') }, density === 'compact' ? '舒适视图' : '紧凑视图'),
-            h('button', { className: 'po-btn primary', onClick: () => setOverviewOpen(true) }, 'AI 分析现状'),
+            view === 'radar' ? h('span', { className: 'po-sub' }, '检查于 ' + fmtTime(data.checkedAt)) : null,
+            view === 'radar' ? h('button', { className: 'po-btn', title: density === 'compact' ? '切换到舒适卡片' : '切换到紧凑卡片', onClick: () => switchDensity(density === 'compact' ? 'comfy' : 'compact') }, density === 'compact' ? '舒适视图' : '紧凑视图') : null,
+            view === 'radar' ? h('button', { className: 'po-btn primary', onClick: () => setOverviewOpen(true) }, 'AI 分析现状') : null,
             h('button', { className: 'po-btn', onClick: () => setPhase('select') }, '切换项目'),
-            h('button', { className: 'po-btn', disabled: refreshing || state.loading, onClick: refresh }, refreshing ? '重新比对中…' : '重新比对上游'),
+            view === 'radar' ? h('button', { className: 'po-btn', disabled: refreshing || state.loading, onClick: refresh }, refreshing ? '重新比对中…' : '重新比对上游') : null,
           ),
         ),
         h('main', { className: 'po-main' },
-          h('div', { className: 'po-wrap' },
+          view === 'trending'
+            ? h('div', { className: 'po-wrap' }, h(TrendingView, { hasProject: !!currentProject }))
+            : h('div', { className: 'po-wrap' },
             state.loading ? h('div', { className: 'po-loading' }, '正在读取仓库版本并比对上游最新版…（首次约 10 秒，之后走 6 小时缓存）') : null,
             state.error ? h('div', null,
               h('div', { className: 'po-alert' }, state.error),

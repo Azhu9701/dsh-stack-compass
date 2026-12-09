@@ -38,6 +38,16 @@
 - **本地目录**：必须是绝对路径，且向下 3 层内能找到 `package.json` 或 `Cargo.toml`。
 - **远程仓库**：只接受 https 地址（github.com、gitee.com、gitlab.com、codeberg.org、bitbucket.org），浅克隆到 `~/.dsh/project-ops/repos/<host>/<owner>/<repo>`；已存在时执行 `git pull --ff-only` 更新。只读解析，不执行仓库里的脚本。
 
+## 热门榜与先进技术推荐
+
+面板顶部可切到「热门榜」：
+
+- **数据源**：`github.com/trending?since=daily`（页面结构解析失败自动退回 GitHub 搜索 API：近 14 天新仓库按 star 排序，口径不同会在界面标注）。
+- **每天最多一份快照**：存在 `~/.dsh/project-ops/trending/<YYYY-MM-DD>.json`；当天已有快照就直接用，10 分钟内重复点刷新会复用，避免打满请求。
+- **回看**：顶部「回看」列出已有日期，点某天看当时的榜单；没有快照的日期不会用今天的数据冒充。
+- **排名变化**：与上一份快照比较，标「新上榜 / ↑n / ↓n」，并显示总 star 与今日新增 star。
+- **AI 推荐先进技术**：把你的技术栈事实（生态、组件、风险分布）与当日榜单一起给模型，输出 2–5 条推荐，每条包含「为什么适合我们、榜单证据、引入风险、第一步怎么小成本试水」。硬约束：只能推荐榜单里出现的仓库，star 只能引用给定数字，编造会被服务端拒绝。
+
 ## 一键掌握现状
 
 进入项目后，点右上角「AI 分析现状」：插件把组件总数、风险分布、按服务的分布、风险分最高的组件和已 EOL 的分支交给模型，一次性给出：
@@ -127,6 +137,7 @@ PROJECT_OPS_STACK_CONFIG='{"infra":{"enabled":false},"toolchains":{"rust":false}
 | 工具链 | `packageManager`、`engines.node`、`.nvmrc`、`rust-toolchain.toml` |
 | 项目来源 | 用户在面板里确认的本地目录或克隆下来的远程仓库（`~/.dsh/project-ops/state.json`） |
 | 目录浏览 | 只读列目录（跳过 node_modules/.git 等），不读文件内容 |
+| 热门榜 | github.com/trending 每日快照（失败退回 GitHub 搜索 API），按日期落盘 |
 | 缓存 | 上游查询结果缓存 6 小时；面板上的「重新比对上游」强制刷新 |
 
 原则：拿不到就标「待核验」并带上失败原因，不用旧值、默认值或猜测值填充。
@@ -180,6 +191,8 @@ PROJECT_OPS_STACK_CONFIG='{"infra":{"enabled":false},"toolchains":{"rust":false}
 ```
 
 **AI 探索未知生态**：选择页点「AI 探索生态」，模型读候选清单文件后提出上面的适配器 JSON；插件先在本地试跑，提取不到依赖就重试、再失败直接报错，成功才让你确认保存。模型只能产出规则，不能执行代码。
+
+**热门榜的已知限制**：GitHub trending 页面结构变化时解析会失败，此时退回搜索 API（口径是"近 14 天新仓库按 star"，与 trending 的"今日涨星"不同，界面会标明来源）；每天只抓一次，当天中途的榜单变化不会反映；回看只能看到有快照的日期。
 
 **已知限制**：正则提取不是完整语法解析，复杂写法（多行数组、条件依赖、build tag）可能漏；私有 registry / 内网包暂不支持；C 生态没有上游版本源；扫描深度默认 3 层，可在 `stack.scan.depth` 调。
 

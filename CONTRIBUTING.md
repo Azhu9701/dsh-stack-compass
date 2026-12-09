@@ -71,6 +71,10 @@ pypi: (name, force, cache) => cached(cache, `pypi:${name}`, async () => {
 
 `INFRA_PRODUCTS` 加映射（镜像名 → endoflife.date 的 product slug）；endoflife 没有的产品，就在 `LATEST_SOURCES` 里单独写适配器。
 
+## 新增数据源（以热门榜为例）
+
+抓取类数据源请遵守三条：按日期落快照、当天不重复抓、失败时明确报错或标注回落口径。解析逻辑抽成纯函数（`parseTrendingHtml`），在 `fixtures/` 放一份精简 HTML 夹具，测试只断言真实字段，不联网。上游站点结构可能变化，解析失败要有回落或明确错误，不能拿旧快照冒充今天。
+
 ## 提交与 PR
 
 - 提交信息用 Conventional Commits：`feat: …`、`fix: …`、`docs: …`、`test: …`。
