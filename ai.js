@@ -103,11 +103,18 @@ function extractJson(text) {
   const start = cleaned.indexOf('{');
   const end = cleaned.lastIndexOf('}');
   if (start < 0 || end <= start) return null;
-  try {
-    return JSON.parse(cleaned.slice(start, end + 1));
-  } catch {
-    return null;
+  const body = cleaned.slice(start, end + 1)
+    .replace(/[“”]/g, '"')
+    .replace(/[‘’]/g, "'");
+  const attempts = [body, body.replace(/,\s*([}\]])/g, '$1')];
+  for (const candidate of attempts) {
+    try {
+      return JSON.parse(candidate);
+    } catch {
+      continue;
+    }
   }
+  return null;
 }
 
 function stringList(value, limit = 4) {
@@ -153,9 +160,18 @@ async function streamOnce(ctx, route, prompt, systemPrompt, maxTokens) {
 export async function runJsonPrompt(ctx, config, systemPrompt, prompt, options) {
   const route = await resolveModelRoute(ctx, config && config.ai);
   if (!route) throw new Error('没有可用的模型：先在 DSH 里配置一个 LLM 提供方');
-  const text = await streamOnce(ctx, route, prompt, systemPrompt, options && options.maxTokens);
-  const parsed = extractJson(text);
-  if (!parsed) throw new Error('AI 返回内容不是合法 JSON');
+  let parsed = null;
+  for (let attempt = 0; attempt < 2 && !parsed; attempt += 1) {
+    const text = await streamOnce(
+      ctx,
+      route,
+      attempt === 0 ? prompt : prompt + '\n\n上一次输出无法解析为 JSON。这次只输出一个完整 JSON 对象，不要解释。',
+      systemPrompt,
+      attempt === 0 ? (options && options.maxTokens) : 2400,
+    );
+    parsed = extractJson(text);
+  }
+  if (!parsed) throw new Error('模型两次都没有返回合法 JSON，换个模型或再试一次');
   return { parsed, route };
 }
 
@@ -202,8 +218,8 @@ export async function interpretComponent(ctx, config, component) {
   for (let attempt = 0; attempt < 2 && !parsed; attempt += 1) {
     const prompt = attempt === 0
       ? basePrompt
-      : basePrompt + '\n\n注意：上一次没有给出 purpose 字段。purpose 必须写清这个技术在本项目里承担的具体职责，结合官方简介与源码引用位置。';
-    const text = await streamOnce(ctx, route, prompt);
+      : basePrompt + '\n\n注意：上一次输出要么不是合法 JSON，要么缺少 purpose 字段。这次只输出一个完整 JSON 对象，purpose 必须写清这个技术在本项目里的具体职责。';
+    const text = await streamOnce(ctx, route, prompt, undefined, attempt === 0 ? undefined : 2000);
     parsed = extractJson(text);
     if (!parsed) {
       lastError = new Error('AI 返回内容不是合法 JSON');
@@ -314,9 +330,20 @@ export async function interpretOverview(ctx, config, facts) {
   if (!route) throw new Error('没有可用的模型：先在 DSH 里配置一个 LLM 提供方');
 
   const prompt = '技术栈体检事实（JSON）：\n' + JSON.stringify(facts, null, 2);
-  const text = await streamOnce(ctx, route, prompt, OVERVIEW_SYSTEM_PROMPT);
-  const parsed = extractJson(text);
-  if (!parsed) throw new Error('AI 返回内容不是合法 JSON');
+  let parsed = null;
+  for (let attempt = 0; attempt < 2 && !parsed; attempt += 1) {
+    const text = await streamOnce(
+      ctx,
+      route,
+      attempt === 0
+        ? prompt
+        : prompt + '\n\n上一次输出无法解析为 JSON（可能被截断或夹了解释）。这次只输出一个完整的 JSON 对象，不要解释、不要 markdown 代码块。',
+      OVERVIEW_SYSTEM_PROMPT,
+      attempt === 0 ? 2000 : 2600,
+    );
+    parsed = extractJson(text);
+  }
+  if (!parsed) throw new Error('模型两次都没有返回合法 JSON，换个模型或再试一次');
 
   const priorities = Array.isArray(parsed.priorities)
     ? parsed.priorities
@@ -394,9 +421,20 @@ export async function recommendTech(ctx, config, facts) {
   if (!route) throw new Error('没有可用的模型：先在 DSH 里配置一个 LLM 提供方');
 
   const prompt = '技术栈与热门榜单（JSON）：\n' + JSON.stringify(facts, null, 2);
-  const text = await streamOnce(ctx, route, prompt, RECOMMEND_SYSTEM, 1800);
-  const parsed = extractJson(text);
-  if (!parsed) throw new Error('AI 返回内容不是合法 JSON');
+  let parsed = null;
+  for (let attempt = 0; attempt < 2 && !parsed; attempt += 1) {
+    const text = await streamOnce(
+      ctx,
+      route,
+      attempt === 0
+        ? prompt
+        : prompt + '\n\n上一次输出无法解析为 JSON。这次只输出一个完整的 JSON 对象，不要解释。',
+      RECOMMEND_SYSTEM,
+      attempt === 0 ? 1800 : 2400,
+    );
+    parsed = extractJson(text);
+  }
+  if (!parsed) throw new Error('模型两次都没有返回合法 JSON，换个模型或再试一次');
 
   const allowed = new Set(facts.trending.items.map((item) => item.repo));
   const recommendations = Array.isArray(parsed.recommendations)

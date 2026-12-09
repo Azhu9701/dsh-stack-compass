@@ -56,3 +56,47 @@ test('interpretOverview 没有可用模型时给出明确错误', async () => {
     /模型/,
   );
 });
+
+function fakeScriptedCtx(outputs) {
+  let index = 0;
+  return {
+    calls: () => index,
+    get(name) {
+      if (name !== 'llm') return undefined;
+      return {
+        listProviders: async () => [{ id: 'p' }],
+        listModels: async () => [{ id: 'm' }],
+        resolveModelInfo: async () => ({ reasoning: { efforts: [] } }),
+        stream: async function* () {
+          const text = outputs[Math.min(index, outputs.length - 1)];
+          index += 1;
+          yield { type: 'text-delta', text };
+          yield { type: 'finish', reason: { kind: 'ok' } };
+        },
+      };
+    },
+  };
+}
+
+const factsOf = (tag) => ({ summary: { total: 3 }, checkedAt: '2026-12-10T00:00:0' + tag + '.000Z', project: { path: '/tmp/' + tag } });
+
+test('总览：第一次输出不是 JSON 时自动重试一次', async () => {
+  const good = { verdict: '第二次成功', priorities: [], patterns: [], leaveAlone: [], note: '' };
+  const ctx = fakeScriptedCtx(['抱歉，我先解释一下', JSON.stringify(good)]);
+  const result = await interpretOverview(ctx, {}, factsOf('1'));
+  assert.equal(result.verdict, '第二次成功');
+  assert.equal(ctx.calls(), 2);
+});
+
+test('总览：容忍尾逗号与代码块', async () => {
+  const ctx = fakeScriptedCtx(['```json\n{"verdict":"带尾逗号也接受","priorities":[],}\n```']);
+  const result = await interpretOverview(ctx, {}, factsOf('2'));
+  assert.equal(result.verdict, '带尾逗号也接受');
+  assert.equal(ctx.calls(), 1);
+});
+
+test('总览：两次都失败才报错', async () => {
+  const ctx = fakeScriptedCtx(['不是 JSON', '还不是']);
+  await assert.rejects(() => interpretOverview(ctx, {}, factsOf('3')), /合法 JSON/);
+  assert.equal(ctx.calls(), 2);
+});
