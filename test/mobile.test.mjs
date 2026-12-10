@@ -35,4 +35,10 @@ test('手机扩展版本与插件版本一致，且带 purpose/placement', async
   assert.equal(manifest.version, pkg.version, '扩展版本必须跟插件版本同步，否则手机上显示旧版本号');
   assert.ok(typeof manifest.purpose === 'string' && manifest.purpose.length >= 10, 'purpose 缺失会让安装确认显示「作者未提供」');
   assert.ok(['screen', 'panel', 'sidebar'].includes(manifest.placement), 'placement 决定手机把它放在哪');
+  assert.ok(manifest.entry && manifest.entry.name, '没有 entry 就不会出现在手机右栏的扩展入口');
+  if (manifest.entry.icon) {
+    const icon = path.join(root, 'extensions', 'stack-compass', 'icon.png');
+    const { access } = await import('node:fs/promises');
+    await access(icon);
+  }
 });
