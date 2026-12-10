@@ -28,3 +28,11 @@ test('手机扩展：单个 index.html、无外链、读取本插件路由', asy
   assert.ok(!/https?:\/\//.test(html.replace(/https:\/\/github\.com/g, '')), '页面里不应有外部资源链接');
   assert.ok(html.includes('dsh-theme-'), '应使用 App 注入的主题变量');
 });
+
+test('手机扩展版本与插件版本一致，且带 purpose/placement', async () => {
+  const manifest = JSON.parse(await readFile(path.join(root, 'extensions', 'stack-compass', 'manifest.json'), 'utf8'));
+  const pkg = JSON.parse(await readFile(path.join(root, 'package.json'), 'utf8'));
+  assert.equal(manifest.version, pkg.version, '扩展版本必须跟插件版本同步，否则手机上显示旧版本号');
+  assert.ok(typeof manifest.purpose === 'string' && manifest.purpose.length >= 10, 'purpose 缺失会让安装确认显示「作者未提供」');
+  assert.ok(['screen', 'panel', 'sidebar'].includes(manifest.placement), 'placement 决定手机把它放在哪');
+});
