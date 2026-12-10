@@ -84,6 +84,9 @@
   .block .tx { font-size: 12.5px; line-height: 1.6; margin-top: 2px; }
   .note { font-size: 11px; color: var(--faint); line-height: 1.65; margin-top: 10px; }
   .link { color: var(--primary); text-decoration: none; }
+  a.repo { display: inline; color: var(--text); }
+  a.repo:active { color: var(--primary); }
+  a.url { display: block; }
   .pick { display: block; width: 100%; text-align: left; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; margin-bottom: 8px; color: inherit; font: inherit; }
   .pick:active { opacity: .85; }
   .pick .t { font-weight: 650; font-size: 13.5px; }
@@ -205,7 +208,11 @@
     if (!items.length) { $('trending').innerHTML = '<div class="empty">这个周期还没有榜单数据。</div>'; return; }
     state.trendingItems = items;
     $('trending').innerHTML = items.map((item, index) => '<div class="item">'
-      + '<button class="repo" style="background:none;border:0;padding:0;color:inherit;font:inherit;text-align:left;width:100%" data-trend="' + index + '">' + esc(item.repo) + (item.isNew ? ' <span class="pill" style="color:var(--ok)">新</span>' : '') + (item.url ? ' <span class="link" style="font-size:12px;font-weight:400">详情</span>' : '') + '</button>'
+      + '<div class="row" style="align-items:baseline;gap:6px">'
+      + '<a class="repo link" href="' + esc(item.url || ('https://github.com/' + item.repo)) + '">' + esc(item.repo) + '</a>'
+      + (item.isNew ? '<span class="pill" style="color:var(--ok)">新</span>' : '')
+      + '<button class="chip" style="margin-left:auto;min-height:26px;padding:1px 9px" data-trend="' + index + '">详情</button>'
+      + '</div>'
       + '<div class="desc">' + esc(item.descriptionZh || item.description || '—') + '</div>'
       + '<div class="num" style="margin-top:4px">' + esc(item.language || '') + ' · ★ ' + nf(item.stars) + (item.starsToday ? ' · +' + nf(item.starsToday) + (item.growthUnit === 'week' || state.period === 'weekly' ? ' 本周' : ' 今日') : '') + '</div>'
       + '</div>').join('');
@@ -224,15 +231,12 @@
       + '<div class="sec"><h4>简介</h4><div class="tx">' + esc(item.descriptionZh || item.description || '—') + '</div></div>'
       + (item.descriptionZh && item.description ? '<div class="note">原文：' + esc(item.description) + '</div>' : '')
       + '<h4 style="margin-top:14px;font-size:11.5px;color:var(--muted)">仓库地址</h4>'
-      + '<div class="url">' + esc(url) + '</div>'
-      + '<button class="btn primary block" id="openUrlBtn">在浏览器打开</button>'
+      + '<a class="url link" href="' + esc(url) + '">' + esc(url) + '</a>'
+      + '<a class="btn primary block" style="display:block;text-align:center;text-decoration:none;line-height:22px" href="' + esc(url) + '">在浏览器打开</a>'
       + '<button class="btn block" id="copyUrlBtn">复制链接</button>'
-      + '<div class="note" id="openTip">手机 WebView 可能不允许多余外跳；打不开就用「复制链接」粘到浏览器。地址可直接长按选中。</div>'
+      + '<div class="note" id="openTip">外链由 App 内置浏览器打开，不会离开这一页；打不开时可以复制地址到浏览器。</div>'
     );
     const tip = mask.querySelector('#openTip');
-    mask.querySelector('#openUrlBtn').addEventListener('click', () => {
-      try { window.location.href = url; } catch (e) { tip.textContent = '打不开：' + url; }
-    });
     mask.querySelector('#copyUrlBtn').addEventListener('click', async () => {
       try {
         await navigator.clipboard.writeText(url);
