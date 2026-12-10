@@ -1,6 +1,6 @@
 {
   "name": "技术罗盘",
-  "version": "1.5.8",
+  "version": "1.5.9",
   "apiVersion": "1",
   "purpose": "在手机上查看电脑端同一项目的技术栈风险（颜色与进度条表示版本差距）和 GitHub 热门榜，只读展示，不改动仓库。",
   "description": "技术栈风险与 GitHub 热门榜的手机视图。",

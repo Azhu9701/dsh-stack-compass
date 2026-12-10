@@ -28,6 +28,9 @@ test('手机扩展：单个 index.html、无外链、读取本插件路由', asy
   assert.ok(html.includes('/project-ops/ai-interpret'), '手机端应能请求单组件 AI 解读');
   assert.ok(html.includes('/project-ops/ai-overview'), '手机端应能请求现状总览');
   assert.ok(html.includes("data-period=\"archive\""), '手机端应支持归档周期');
+  assert.ok(html.includes('/project-ops/workspaces'), '手机端应能列出可切换项目');
+  assert.ok(html.includes('/project-ops/project/prepare') && html.includes('/project-ops/project/confirm'), '手机端切换项目要走校验+确认');
+  assert.ok(html.includes('复制链接'), '热榜条目应能查看并复制仓库地址');
   assert.ok(!/https?:\/\//.test(html.replace(/https:\/\/github\.com/g, '')), '页面里不应有外部资源链接');
   assert.ok(html.includes('dsh-theme-'), '应使用 App 注入的主题变量');
 });

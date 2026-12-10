@@ -83,6 +83,13 @@
   .block.action .lb { color: var(--info); }
   .block .tx { font-size: 12.5px; line-height: 1.6; margin-top: 2px; }
   .note { font-size: 11px; color: var(--faint); line-height: 1.65; margin-top: 10px; }
+  .link { color: var(--primary); text-decoration: none; }
+  .pick { display: block; width: 100%; text-align: left; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; margin-bottom: 8px; color: inherit; font: inherit; }
+  .pick:active { opacity: .85; }
+  .pick .t { font-weight: 650; font-size: 13.5px; }
+  .pick .p { font-size: 11px; color: var(--muted); margin-top: 2px; word-break: break-all; }
+  .picker-status { font-size: 12px; color: var(--muted); }
+  .url { font-size: 12px; word-break: break-all; color: var(--muted); background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; margin-top: 8px; user-select: text; -webkit-user-select: text; }
   @media (prefers-reduced-motion: no-preference) { .bar i { transition: width .3s ease; } }
 </style>
 </head>
@@ -94,6 +101,7 @@
       <div class="sub" id="project">正在读取项目…</div>
     </div>
     <button class="btn" id="refresh">刷新</button>
+    <button class="btn" id="switchBtn">切换</button>
   </div>
 
   <div class="stats" id="stats"></div>
@@ -195,11 +203,79 @@
     const items = Array.isArray(today.items) ? today.items : [];
     $('trendMeta').textContent = (today.date || '') + (t && t.translation && t.translation.available ? '' : '');
     if (!items.length) { $('trending').innerHTML = '<div class="empty">这个周期还没有榜单数据。</div>'; return; }
-    $('trending').innerHTML = items.map((item) => '<div class="item">'
-      + '<div class="repo">' + esc(item.repo) + (item.isNew ? ' <span class="pill" style="color:var(--ok)">新</span>' : '') + '</div>'
+    state.trendingItems = items;
+    $('trending').innerHTML = items.map((item, index) => '<div class="item">'
+      + '<button class="repo" style="background:none;border:0;padding:0;color:inherit;font:inherit;text-align:left;width:100%" data-trend="' + index + '">' + esc(item.repo) + (item.isNew ? ' <span class="pill" style="color:var(--ok)">新</span>' : '') + (item.url ? ' <span class="link" style="font-size:12px;font-weight:400">详情</span>' : '') + '</button>'
       + '<div class="desc">' + esc(item.descriptionZh || item.description || '—') + '</div>'
       + '<div class="num" style="margin-top:4px">' + esc(item.language || '') + ' · ★ ' + nf(item.stars) + (item.starsToday ? ' · +' + nf(item.starsToday) + (item.growthUnit === 'week' || state.period === 'weekly' ? ' 本周' : ' 今日') : '') + '</div>'
       + '</div>').join('');
+    Array.from(document.querySelectorAll('#trending [data-trend]')).forEach((node) => {
+      node.addEventListener('click', () => openRepo(items[Number(node.dataset.trend)]));
+    });
+  }
+
+  function openRepo(item) {
+    if (!item) return;
+    const url = item.url || ('https://github.com/' + item.repo);
+    const mask = openSheet(
+      '<button class="btn close">关闭</button>'
+      + '<h3>' + esc(item.repo) + '</h3>'
+      + '<div class="sub">' + esc(item.language || '') + ' · ★ ' + nf(item.stars) + (item.starsToday ? ' · +' + nf(item.starsToday) + (item.growthUnit === 'week' ? ' 本周' : ' 今日') : '') + '</div>'
+      + '<div class="sec"><h4>简介</h4><div class="tx">' + esc(item.descriptionZh || item.description || '—') + '</div></div>'
+      + (item.descriptionZh && item.description ? '<div class="note">原文：' + esc(item.description) + '</div>' : '')
+      + '<h4 style="margin-top:14px;font-size:11.5px;color:var(--muted)">仓库地址</h4>'
+      + '<div class="url">' + esc(url) + '</div>'
+      + '<button class="btn primary block" id="openUrlBtn">在浏览器打开</button>'
+      + '<button class="btn block" id="copyUrlBtn">复制链接</button>'
+      + '<div class="note" id="openTip">手机 WebView 可能不允许多余外跳；打不开就用「复制链接」粘到浏览器。地址可直接长按选中。</div>'
+    );
+    const tip = mask.querySelector('#openTip');
+    mask.querySelector('#openUrlBtn').addEventListener('click', () => {
+      try { window.location.href = url; } catch (e) { tip.textContent = '打不开：' + url; }
+    });
+    mask.querySelector('#copyUrlBtn').addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(url);
+        tip.textContent = '已复制：' + url;
+      } catch (e) {
+        tip.textContent = '复制失败，请长按上方地址手动复制。';
+      }
+    });
+  }
+
+  async function openSwitch() {
+    const mask = openSheet('<button class="btn close">关闭</button><h3>切换项目</h3><div class="picker-status" id="swStatus">正在读取可切换的项目…</div><div id="swList"></div>');
+    const status = mask.querySelector('#swStatus');
+    const list = mask.querySelector('#swList');
+    try {
+      const data = await get('/project-ops/workspaces');
+      const workspaces = Array.isArray(data.workspaces) ? data.workspaces : [];
+      status.textContent = '选择要扫描的项目（来自这台电脑上 DSH 打开过的目录）';
+      list.innerHTML = workspaces.length
+        ? workspaces.map((w) =>
+            '<button class="pick" data-path="' + esc(w.path) + '" data-name="' + esc(w.name) + '">'
+            + '<div class="t">' + esc(w.name) + (w.detected ? ' · 含清单' : '') + '</div>'
+            + '<div class="p">' + esc(w.sessions) + ' 个会话 · ' + esc(w.path) + '</div>'
+            + '</button>').join('')
+        : '<div class="empty">这台电脑上还没有打开过的项目目录。</div>';
+      Array.from(list.querySelectorAll('.pick')).forEach((node) => {
+        node.addEventListener('click', async () => {
+          const path = node.dataset.path;
+          status.textContent = '正在校验 ' + path + ' …';
+          try {
+            const preview = await post('/project-ops/project/prepare', { kind: 'local', value: path });
+            status.textContent = '正在切换…';
+            await post('/project-ops/project/confirm', { kind: preview.kind, path: preview.path, name: preview.name, url: preview.url });
+            document.body.removeChild(mask);
+            await loadAll();
+          } catch (error) {
+            status.textContent = '切换失败：' + error.message;
+          }
+        });
+      });
+    } catch (error) {
+      status.textContent = '读取失败：' + error.message;
+    }
   }
 
   function fillArchiveDates(t) {
@@ -327,6 +403,7 @@
 
   $('refresh').addEventListener('click', loadAll);
   $('overviewBtn').addEventListener('click', openOverview);
+  $('switchBtn').addEventListener('click', openSwitch);
   $('periodTabs').addEventListener('click', (event) => {
     const btn = event.target.closest('.tab');
     if (btn) { if (btn.dataset.period === 'archive' && !$('archiveDate').value) { loadTrending('archive'); } else { loadTrending(btn.dataset.period); } }
