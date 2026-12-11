@@ -248,6 +248,30 @@ window.__ModuleLoader__.load({
   .po-sheet { max-height: 94vh; }
   .po-over, .po-browse { max-height: 94vh; }
 }
+/* ---- 排版与可访问性打磨（Web Interface Guidelines） ---- */
+.po-root { --po-ring: var(--dsw-alias-brand-primary, #3b82f6); }
+.po-title, .po-side-title, .po-over h3, .po-sheet h3, .po-pick h2, .po-browse h3 { text-wrap: balance; }
+.po-note, .po-trend-desc, .po-preview .row .v, .po-kv .v { text-wrap: pretty; }
+.po-stat .n, .po-score, .po-trend-num, .po-upd-ver, .po-datesel, .po-upd-date { font-variant-numeric: tabular-nums; }
+.po-btn, .po-chip, .po-ws-item, .po-upd-row, .po-card, .po-sugg button, .po-folder { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+.po-btn { min-height: 30px; padding: 5px 11px; line-height: 1.2; }
+.po-btn:hover { background: var(--dsw-alias-bg-layer-2, rgba(148,163,184,.12)); }
+.po-btn:active { transform: translateY(1px); }
+.po-btn:focus-visible, .po-chip:focus-visible, .po-ws-item:focus-visible, .po-upd-row:focus-visible,
+.po-card:focus-visible, .po-sugg button:focus-visible, .po-folder:focus-visible, .po-input:focus-visible,
+.po-select:focus-visible, a:focus-visible { outline: 2px solid var(--po-ring); outline-offset: 2px; }
+.po-input, .po-select { min-height: 30px; }
+.po-mask, .po-sheet, .po-over, .po-browse, .po-upd-list { overscroll-behavior: contain; }
+.po-upd-src, .po-upd-date { white-space: nowrap; }
+.po-upd-name, .po-upd-sum { min-width: 0; }
+.po-upd-row > * { min-width: 0; }
+.po-sec h4, .po-upd-head b { letter-spacing: .2px; }
+.po-card:hover { transform: translateY(-1px); }
+.po-upd-log { max-height: 220px; overflow: auto; }
+@media (prefers-reduced-motion: reduce) {
+  .po-card, .po-btn, .po-upd-row, .po-bar i, .po-ws-item { transition: none !important; }
+  .po-card:hover, .po-btn:active { transform: none; }
+}
 .po-note { margin-top:10px; font-size:10.5px; line-height:1.6; color: var(--dsw-alias-label-secondary, #94a3b8); }
 .po-loading { padding:28px 12px; text-align:center; color: var(--dsw-alias-label-secondary, #94a3b8); }
 `;
@@ -989,6 +1013,7 @@ window.__ModuleLoader__.load({
                 h('span', { className: 'po-sub' }, period === 'weekly' ? '期数' : '日期'),
                 h('select', {
                   className: 'po-select po-datesel',
+                  'aria-label': period === 'weekly' ? '期数' : '日期',
                   value: today.date || '',
                   onChange: (event) => pickDate(event.target.value),
                 },
@@ -1229,15 +1254,15 @@ window.__ModuleLoader__.load({
               ),
               data.errors && data.errors.length ? h('div', { className: 'po-alert' }, '读取告警：' + data.errors.join('；')) : null,
               h('div', { className: 'po-toolbar' },
-                h('input', { className: 'po-input', placeholder: '搜索组件或服务…', value: query, onChange: (event) => setQuery(event.target.value) }),
-                h('select', { className: 'po-select', value: sort, onChange: (event) => setSort(event.target.value) },
+                h('input', { className: 'po-input', 'aria-label': '搜索组件或服务', placeholder: '搜索组件或服务…', value: query, onChange: (event) => setQuery(event.target.value) }),
+                h('select', { className: 'po-select', 'aria-label': '排序方式', value: sort, onChange: (event) => setSort(event.target.value) },
                   h('option', { value: 'risk' }, '排序：风险优先'),
                   h('option', { value: 'behind' }, '排序：落后幅度'),
                   h('option', { value: 'lowfirst' }, '排序：风险从低到高'),
                   h('option', { value: 'name' }, '排序：名称'),
                   h('option', { value: 'service' }, '排序：服务'),
                 ),
-                h('select', { className: 'po-select', value: service, onChange: (event) => setService(event.target.value) },
+                h('select', { className: 'po-select', 'aria-label': '服务筛选', value: service, onChange: (event) => setService(event.target.value) },
                   h('option', { value: 'all' }, '全部服务'),
                   ...services.map((name) => h('option', { key: name, value: name }, name)),
                 ),
@@ -1386,7 +1411,7 @@ window.__ModuleLoader__.load({
               )))
             : h('div', { className: 'po-empty' }, '没有待更新的条目。'),
           log
-            ? h('div', { className: 'po-upd-log' },
+            ? h('div', { className: 'po-upd-log', 'aria-live': 'polite' },
                 h('div', { className: 'po-sub' }, '更新结果'),
                 ...(log.error ? [h('div', { className: 'po-alert' }, log.error)] : []),
                 ...(log.results || []).map((row, i) => h('div', { key: 'r' + i, className: 'po-upd-logline' },

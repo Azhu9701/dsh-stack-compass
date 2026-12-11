@@ -98,6 +98,21 @@
   .upd .v { font-family: ui-monospace, Menlo, monospace; font-size:11.5px; color:var(--muted); margin-top:2px; }
   .upd .s { font-size:11.5px; color:var(--muted); margin-top:3px; line-height:1.55; }
   .url { font-size: 12px; word-break: break-all; color: var(--muted); background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; margin-top: 8px; user-select: text; -webkit-user-select: text; }
+  /* ---- 排版与可访问性打磨 ---- */
+  h1, h2, .sheet h3, .repo { text-wrap: balance; }
+  .desc, .note, .item .num { text-wrap: pretty; }
+  .stat .n, .num, .upd .v, .select { font-variant-numeric: tabular-nums; }
+  .btn, .tab, .chip, .card, .item, .upd, .select { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+  .btn:hover, .tab:hover { background: var(--surface); border-color: var(--primary); }
+  .btn:focus-visible, .tab:focus-visible, .chip:focus-visible, .card:focus-visible, .upd:focus-visible, a:focus-visible {
+    outline: 2px solid var(--primary); outline-offset: 2px;
+  }
+  .sheet, .sheet-mask { overscroll-behavior: contain; }
+  .repo, .upd .n { overflow-wrap: anywhere; }
+  @media (prefers-reduced-motion: reduce) {
+    .bar i { transition: none !important; }
+    .btn:active, .card:active { transform: none; }
+  }
   @media (prefers-reduced-motion: no-preference) { .bar i { transition: width .3s ease; } }
 </style>
 </head>
