@@ -20,6 +20,8 @@ window.__ModuleLoader__.load({
     const WORKSPACES = '/project-ops/workspaces';
     const TRENDING = '/project-ops/trending';
     const RECOMMEND = '/project-ops/ai-recommend';
+    const UPDATES = '/project-ops/updates';
+    const APPLY = '/project-ops/updates/apply';
     const AI = '/project-ops/ai-interpret';
     const DENSITY_KEY = 'project-ops-density';
 
@@ -84,6 +86,22 @@ window.__ModuleLoader__.load({
 .po-meta { display:flex; align-items:center; gap:6px; font-size:10px; color: var(--dsw-alias-label-secondary, #94a3b8); }
 .po-pill { padding:0 6px; border-radius:999px; font-size:10px; font-weight:600; border:1px solid transparent; white-space:nowrap; }
 .po-score { margin-left:auto; font-variant-numeric: tabular-nums; font-weight:650; }
+.po-upd { margin-top: 18px; border-top: 1px solid var(--dsw-alias-border-l1, rgba(148,163,184,.16)); padding-top: 12px; }
+.po-upd-head { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+.po-upd-chips { display:flex; gap:6px; flex-wrap:wrap; margin:10px 0 8px; }
+.po-upd-list { display:flex; flex-direction:column; gap:2px; }
+.po-upd-row { display:grid; grid-template-columns: 52px minmax(140px, 1.1fr) minmax(150px, 1fr) 92px minmax(0, 1.6fr); gap:8px; align-items:center; text-align:left; background:transparent; border:0; border-bottom:1px solid var(--dsw-alias-border-l1, rgba(148,163,184,.1)); color:inherit; font:inherit; padding:8px 4px; cursor:pointer; border-radius:6px; }
+.po-upd-row:hover { background: var(--dsw-alias-bg-layer-2, rgba(148,163,184,.06)); }
+.po-upd-row.important { box-shadow: inset 3px 0 0 #ef4444; }
+.po-upd-src { font-size:10.5px; color: var(--dsw-alias-label-secondary, #94a3b8); }
+.po-upd-name { font-size:12px; font-weight:650; word-break:break-all; }
+.po-upd-flag { margin-left:6px; font-size:10px; color:#ef4444; border:1px solid rgba(239,68,68,.5); border-radius:999px; padding:0 6px; }
+.po-upd-ver { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size:11px; color: var(--dsw-alias-label-secondary, #94a3b8); }
+.po-upd-date { font-size:11px; color: var(--dsw-alias-label-secondary, #94a3b8); }
+.po-upd-sum { font-size:11px; color: var(--dsw-alias-label-secondary, #94a3b8); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.po-upd-log { margin-top:10px; border:1px solid var(--dsw-alias-border-l1, rgba(148,163,184,.18)); border-radius:8px; padding:8px 10px; }
+.po-upd-logline { display:flex; gap:4px; font-size:11px; line-height:1.6; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; word-break:break-all; }
+@media (max-width: 900px) { .po-upd-row { grid-template-columns: 44px 1fr auto; } .po-upd-date, .po-upd-sum { display:none; } }
 .po-empty { padding:36px 12px; text-align:center; color: var(--dsw-alias-label-secondary, #94a3b8); }
 .po-alert { padding:9px 12px; border-radius:8px; margin-bottom:10px; font-size:12px; background: rgba(245,158,11,.12); border:1px solid rgba(245,158,11,.35); color: var(--dsw-alias-state-warn-primary, #f59e0b); }
 .po-mask { position:fixed; inset:0; background: rgba(2,6,23,.55); display:flex; align-items:center; justify-content:center; padding:20px; z-index:90; }
@@ -1269,7 +1287,7 @@ window.__ModuleLoader__.load({
         h('main', { className: 'po-main' },
           h('div', { className: 'po-wrap' },
             h('div', { className: 'po-dash' },
-              h('div', { className: 'po-dash-main' }, stackBody),
+              h('div', { className: 'po-dash-main' }, stackBody, h(UpdatesPanel, { onApplied: () => refresh() })),
               h('aside', { className: 'po-dash-side' }, h(TrendingView, {
                 compact: true,
                 hasProject: !!currentProject,
@@ -1280,6 +1298,134 @@ window.__ModuleLoader__.load({
         ),
         detail ? h(Detail, { component: detail, aiAvailable: data.aiAvailable, onClose: () => setDetail(null) }) : null,
         overviewOpen ? h(OverviewModal, { onClose: () => setOverviewOpen(false) }) : null,
+      );
+    }
+
+    function UpdatesPanel(props) {
+      const [state, setState] = useState({ loading: true, error: '', data: null });
+      const [filter, setFilter] = useState('all');
+      const [detail, setDetail] = useState(null);
+      const [busy, setBusy] = useState('');
+      const [log, setLog] = useState(null);
+
+      const load = useCallback(async (force) => {
+        setState((prev) => ({ ...prev, loading: true, error: '' }));
+        try {
+          const res = await fetch(UPDATES + (force ? '?refresh=1' : ''), { credentials: 'same-origin', cache: 'no-store' });
+          const data = await res.json();
+          if (!res.ok || data.error) throw new Error(data.error || 'HTTP ' + res.status);
+          setState({ loading: false, error: '', data });
+        } catch (error) {
+          setState({ loading: false, error: error && error.message ? error.message : String(error), data: null });
+        }
+      }, []);
+
+      useEffect(() => { load(false); }, [load]);
+
+      async function apply(ids) {
+        setBusy(ids.length > 1 ? 'all' : ids[0]);
+        setLog(null);
+        try {
+          const res = await fetch(APPLY, {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ ids, verify: true }),
+          });
+          const data = await res.json();
+          if (!res.ok) throw new Error(data.error || 'HTTP ' + res.status);
+          setLog(data);
+          setDetail(null);
+          await load(true);
+          if (props.onApplied) props.onApplied();
+        } catch (error) {
+          setLog({ results: [], error: error && error.message ? error.message : String(error) });
+        } finally {
+          setBusy('');
+        }
+      }
+
+      const data = state.data || {};
+      const items = Array.isArray(data.items) ? data.items : [];
+      const counts = data.counts || {};
+      const visible = items.filter((item) => filter === 'all' || item.source === filter);
+      const SOURCE = { deps: '依赖', plugins: '插件', skills: 'Skill' };
+
+      return h('div', { className: 'po-upd' },
+        h('div', { className: 'po-upd-head' },
+          h('b', null, '更新中心'),
+          h('span', { className: 'po-sub' }, data.generatedAt ? '检查于 ' + fmtTime(data.generatedAt) : ''),
+          h('span', { className: 'po-sub' }, '共 ' + nf(counts.total) + ' 条' + (counts.important ? ' · 重要 ' + nf(counts.important) : '')),
+          h('span', { style: { marginLeft: 'auto' } }),
+          h('button', { className: 'po-btn', disabled: state.loading || !!busy, onClick: () => load(true) }, state.loading ? '检查中…' : '重新检查'),
+          h('button', {
+            className: 'po-btn primary',
+            disabled: !items.length || !!busy,
+            onClick: () => { if (window.confirm('确定更新全部 ' + items.length + ' 条？更新会修改依赖清单/插件/Skill，并跑一次 ./aiman verify --fast。')) apply(items.map((item) => item.id)); },
+          }, busy === 'all' ? '更新中…' : '一键全部更新'),
+        ),
+        state.loading ? h('div', { className: 'po-loading', style: { padding: '14px 8px' } }, '正在检查依赖、插件与 Skill 的新版本…') : null,
+        state.error ? h('div', { className: 'po-alert' }, state.error) : null,
+        !state.loading && !state.error ? h('div', null,
+          h('div', { className: 'po-upd-chips' },
+            ...[['all', '全部'], ['deps', '依赖'], ['plugins', '插件'], ['skills', 'Skill']].map(([key, label]) =>
+              h('button', { key, className: 'po-chip' + (filter === key ? ' active' : ''), onClick: () => setFilter(key) },
+                label, key === 'all' ? h('span', { className: 'c' }, nf(counts.total)) : h('span', { className: 'c' }, nf(counts[key] || 0)))),
+          ),
+          visible.length
+            ? h('div', { className: 'po-upd-list' }, ...visible.map((item) => h('button', {
+                key: item.id,
+                className: 'po-upd-row' + (item.important ? ' important' : ''),
+                onClick: () => setDetail(item),
+              },
+                h('span', { className: 'po-upd-src' }, SOURCE[item.source] || item.source),
+                h('span', { className: 'po-upd-name' }, item.name, item.important ? h('span', { className: 'po-upd-flag' }, '重要') : null),
+                h('span', { className: 'po-upd-ver' }, item.current + ' → ' + item.latest),
+                h('span', { className: 'po-upd-date' }, item.publishedAt ? fmtTime(item.publishedAt) : '—'),
+                h('span', { className: 'po-upd-sum' }, item.notes && item.notes.summary ? item.notes.summary : (item.summary || (item.notes && item.notes.missing ? '仓库没有 release 说明' : '无变更说明'))),
+              )))
+            : h('div', { className: 'po-empty' }, '没有待更新的条目。'),
+          log
+            ? h('div', { className: 'po-upd-log' },
+                h('div', { className: 'po-sub' }, '更新结果'),
+                ...(log.error ? [h('div', { className: 'po-alert' }, log.error)] : []),
+                ...(log.results || []).map((row, i) => h('div', { key: 'r' + i, className: 'po-upd-logline' },
+                  h('span', { style: { color: row.ok ? '#22c55e' : '#f59e0b' } }, row.ok ? '✓' : (row.skipped ? '·' : '✗')),
+                  h('span', { style: { margin: '0 6px' } }, row.command || ''),
+                  h('span', { className: 'po-sub' }, row.output || ''),
+                )),
+                log.verify ? h('div', { className: 'po-upd-logline' },
+                  h('span', { style: { color: log.verify.ok ? '#22c55e' : '#f59e0b' } }, log.verify.ran ? (log.verify.ok ? '✓' : '✗') : '·'),
+                  h('span', { style: { margin: '0 6px' } }, '校验'),
+                  h('span', { className: 'po-sub' }, log.verify.output || ''),
+                ) : null,
+              )
+            : null,
+          h('div', { className: 'po-note', style: { marginTop: 8 } },
+            '变更说明优先取 GitHub Releases；仓库没有 release 或接口限流时为空。Skill 只追踪 skills-lock.json 里记录来源的那些。更新会修改项目文件，执行前请确认。'),
+        ) : null,
+        detail ? h('div', { className: 'po-mask', onClick: () => setDetail(null) },
+          h('div', { className: 'po-over', onClick: (event) => event.stopPropagation() },
+            h('div', { className: 'head', style: { display: 'flex', alignItems: 'center', gap: 8 } },
+              h('h3', { style: { margin: 0, fontSize: 15 } }, detail.name),
+              h('span', { className: 'po-tag' }, detail.current + ' → ' + detail.latest),
+              h('span', { style: { marginLeft: 'auto' } }),
+              h('button', { className: 'po-btn', disabled: !!busy, onClick: () => setDetail(null) }, '关闭'),
+            ),
+            h('div', { className: 'po-note', style: { marginTop: 8 } },
+              (detail.publishedAt ? '发布于 ' + fmtTime(detail.publishedAt) : '发布时间未知') + (detail.repoUrl ? ' · ' + detail.repoUrl : '')),
+            h('div', { className: 'po-sec' },
+              h('h4', null, '变更说明'),
+              detail.notes && detail.notes.body
+                ? h('div', { style: { fontSize: 12, lineHeight: 1.7, whiteSpace: 'pre-wrap' } }, detail.notes.body)
+                : h('div', { className: 'po-note' }, detail.notes && detail.notes.missing ? '这个版本没有 GitHub Release 说明，打开仓库 release 页查看。' : '没有拿到变更说明。'),
+              detail.notes && detail.notes.url ? h('a', { className: 'po-btn', href: detail.notes.url, target: '_blank', rel: 'noreferrer', style: { display: 'inline-block', marginTop: 8, textDecoration: 'none' } }, '打开 release 页') : null,
+            ),
+            h('div', { className: 'foot', style: { display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 12 } },
+              h('button', { className: 'po-btn primary', disabled: !!busy, onClick: () => apply([detail.id]) }, busy === detail.id ? '更新中…' : '更新这一条'),
+            ),
+          ),
+        ) : null,
       );
     }
 

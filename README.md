@@ -248,6 +248,15 @@ node examples/scan-cli.mjs /path/to/repo          # 在线比对
 node examples/scan-cli.mjs /path/to/repo --offline # 只读本地版本，不访问网络
 ```
 
+## 更新中心
+
+「技术罗盘」面板最下方是「更新中心」，把三类更新源合成一个视图：**依赖上游**（当前项目锁文件对比出的）、**插件市场**（本机已装的 DSH 插件对比 npm latest）、**Skill**（`skills-lock.json` 里记录了 GitHub 来源的那些，哈希对比）。每条显示当前 → 最新版本、发布时间和变更摘要；重要更新（跨大版本 / 已 EOL）红标。
+
+- 点条目看完整 release notes（优先 GitHub Releases，没有就附仓库 release 页链接；npm dist-tags 和市场接口都不提供 changelog，所以统一走 release 页兜底）。
+- 支持「更新这一条」和「一键全部更新」：依赖按生态执行（npm 用 `bun add`，Cargo 用 `cargo update`；Python / Go / C 只给命令不自动改清单）、插件走 `dsh plugin add`、Skill 用远端内容覆盖本地（自动备份原文件）。
+- 更新完成后会执行项目里已有的 `./aiman verify --fast`（如果有）并回传日志；没有则明确说明跳过。
+- 数据缓存 6 小时，「重新检查」强制刷新。
+
 ## 手机端
 
 插件自带一个手机扩展页（`extensions/stack-compass/`），装了这个插件后，手机上「扩展页」下拉刷新一次就会出现，不需要单独安装：

@@ -92,6 +92,11 @@
   .pick .t { font-weight: 650; font-size: 13.5px; }
   .pick .p { font-size: 11px; color: var(--muted); margin-top: 2px; word-break: break-all; }
   .picker-status { font-size: 12px; color: var(--muted); }
+  .upd { display:block; width:100%; text-align:left; background:var(--surface); border:1px solid var(--border); border-radius:10px; padding:9px 11px; margin-bottom:7px; color:inherit; font:inherit; }
+  .upd.imp { border-left:3px solid var(--danger); }
+  .upd .n { font-size:13px; font-weight:650; word-break:break-all; }
+  .upd .v { font-family: ui-monospace, Menlo, monospace; font-size:11.5px; color:var(--muted); margin-top:2px; }
+  .upd .s { font-size:11.5px; color:var(--muted); margin-top:3px; line-height:1.55; }
   .url { font-size: 12px; word-break: break-all; color: var(--muted); background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; margin-top: 8px; user-select: text; -webkit-user-select: text; }
   @media (prefers-reduced-motion: no-preference) { .bar i { transition: width .3s ease; } }
 </style>
@@ -119,6 +124,9 @@
     <button class="chip" data-filter="dev-free">只看生产依赖</button>
   </div>
   <div id="stack"><div class="skel"></div><div class="skel"></div></div>
+
+  <h2>更新中心 <span class="count" id="updCount"></span></h2>
+  <div id="updates"><div class="skel"></div></div>
 
   <h2>热门榜 <span class="count" id="trendMeta"></span></h2>
   <div class="tabs" id="periodTabs">
@@ -296,6 +304,59 @@
     ).join('');
   }
 
+  function renderUpdates(data) {
+    const items = data && Array.isArray(data.items) ? data.items : [];
+    state.updates = data || null;
+    $('updCount').textContent = items.length ? '共 ' + items.length + ' 条' + (data.counts && data.counts.important ? ' · 重要 ' + data.counts.important : '') : '';
+    if (!items.length) { $('updates').innerHTML = '<div class="empty">没有待更新的条目。</div>'; return; }
+    $('updates').innerHTML = items.map((item, i) =>
+      '<button class="upd' + (item.important ? ' imp' : '') + '" data-upd="' + i + '">'
+      + '<div class="n">' + esc(item.name) + (item.important ? ' <span class="pill" style="color:var(--danger)">重要</span>' : '') + '</div>'
+      + '<div class="v">' + esc(item.current) + ' → ' + esc(item.latest) + (item.publishedAt ? ' · ' + esc(String(item.publishedAt).slice(0, 10)) : '') + '</div>'
+      + '<div class="s">' + esc((item.notes && item.notes.summary) || item.summary || '无变更说明') + '</div>'
+      + '</button>').join('');
+    Array.from(document.querySelectorAll('#updates [data-upd]')).forEach((node) => {
+      node.addEventListener('click', () => openUpdate(items[Number(node.dataset.upd)]));
+    });
+  }
+
+  async function loadUpdates() {
+    try {
+      const data = await get('/project-ops/updates');
+      renderUpdates(data);
+    } catch (error) {
+      $('updates').innerHTML = '<div class="error">更新检查失败：' + esc(error.message) + '</div>';
+    }
+  }
+
+  function openUpdate(item) {
+    if (!item) return;
+    const mask = openSheet(
+      '<button class="btn close">关闭</button>'
+      + '<h3>' + esc(item.name) + '</h3>'
+      + '<div class="sub">' + esc(item.current) + ' → ' + esc(item.latest) + (item.publishedAt ? ' · ' + esc(String(item.publishedAt).slice(0, 10)) : '') + '</div>'
+      + '<div class="sec"><h4>变更说明</h4><div class="tx">' + (item.notes && item.notes.body ? esc(item.notes.body) : '没有拿到变更说明' + (item.notes && item.notes.missing ? '（仓库没有 release）' : '')) + '</div></div>'
+      + (item.notes && item.notes.url ? '<a class="btn block" style="display:block;text-align:center;text-decoration:none" href="' + esc(item.notes.url) + '">打开 release 页</a>' : '')
+      + '<button class="btn primary block" id="updApply">更新这一条</button>'
+      + '<div class="note" id="updTip">依赖会改清单并重装；插件走 dsh plugin add；Skill 覆盖本地文件并备份。完成后可在电脑端看到状态。</div>'
+    );
+    mask.querySelector('#updApply').addEventListener('click', async (event) => {
+      const btn = event.currentTarget;
+      btn.disabled = true; btn.textContent = '更新中…';
+      try {
+        const result = await post('/project-ops/updates/apply', { ids: [item.id], verify: false });
+        const failed = (result.results || []).filter((r) => !r.ok && !r.skipped);
+        mask.querySelector('#updTip').textContent = failed.length
+          ? '部分失败：' + failed.map((r) => r.output).join('；').slice(0, 200)
+          : '已更新：' + ((result.results || [])[0] || {}).command;
+        await Promise.all([loadUpdates(), loadAll()]);
+      } catch (error) {
+        mask.querySelector('#updTip').textContent = '更新失败：' + error.message;
+        btn.disabled = false; btn.textContent = '重试';
+      }
+    });
+  }
+
   async function loadTrending(period) {
     state.period = period || state.period;
     Array.from(document.querySelectorAll('#periodTabs .tab')).forEach((b) => b.classList.toggle('on', b.dataset.period === state.period));
@@ -398,7 +459,7 @@
           $('stack').innerHTML = '<div class="error">技术栈读取失败：' + esc(error.message) + '</div>';
         }
       }
-      await loadTrending(state.period);
+      await Promise.all([loadTrending(state.period), loadUpdates()]);
     } finally {
       state.loading = false;
       $('refresh').disabled = false;

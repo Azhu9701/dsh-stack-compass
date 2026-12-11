@@ -12,6 +12,7 @@
 //   GET    /project-ops/stack-report      扫描已确认项目
 //   POST   /project-ops/ai-interpret      用 DSH 的 LLM 服务解读组件用途与升级得失
 
+import os from 'node:os';
 import path from 'node:path';
 import process from 'node:process';
 import { createLatestCache, findUsageEvidence, scanRoots } from './scanner.js';
@@ -20,6 +21,7 @@ import { getBonfyArchive, getHistory, getTrending, getWeeklyTrending, listArchiv
 import { browseDirectories, clearState, confirmProject, parseRepoUrl, prepareProject, readProjectBrief, readState } from './project.js';
 import { stackFromConfig } from './stack-config.js';
 import { translateItems } from './translate.js';
+import { applyUpdates, collectUpdates } from './updates.js';
 import { listDshWorkspaces } from './workspaces.js';
 import { loadUserAdapters, probeEcosystem, removeUserAdapter, saveUserAdapter } from './ai-discover.js';
 
@@ -34,12 +36,18 @@ const ADAPTERS_ROUTE = '/project-ops/ecosystem/adapters';
 const WORKSPACES_ROUTE = '/project-ops/workspaces';
 const TRENDING_ROUTE = '/project-ops/trending';
 const RECOMMEND_ROUTE = '/project-ops/ai-recommend';
+const UPDATES_ROUTE = '/project-ops/updates';
+const APPLY_ROUTE = '/project-ops/updates/apply';
 const OVERVIEW_ROUTE = '/project-ops/ai-overview';
 const REPORT_ROUTE = '/project-ops/stack-report';
 const AI_ROUTE = '/project-ops/ai-interpret';
 const MAX_BODY_BYTES = 256 * 1024;
 
 const latestCache = createLatestCache();
+
+function profileDir() {
+  return process.env.DSH_PROFILE_DIR || path.join(os.homedir(), '.dsh', 'profiles', process.env.DSH_PROFILE || 'desktop');
+}
 
 function sendJson(res, status, payload) {
   res.statusCode = status;
@@ -382,6 +390,61 @@ export function apply(ctx, config) {
           sendJson(res, 200, { ...result, trendingDate: trending.date, trendingSource: trending.source });
         } catch (error) {
           sendJson(res, 502, { error: error instanceof Error ? error.message : String(error) });
+        }
+      },
+    }),
+  );
+
+  ctx.effect(() =>
+    ctx.webServer.register({
+      kind: 'exact',
+      path: UPDATES_ROUTE,
+      handler: async (req, res) => {
+        if (req.method !== 'GET') {
+          sendJson(res, 405, { error: 'method-not-allowed' });
+          return;
+        }
+        const state = await readState();
+        const projectPath = state.project && state.project.path ? state.project.path : null;
+        try {
+          const report = projectPath ? await scanRoots({ roots: [projectPath], cache: latestCache, stack: await currentStack() }) : null;
+          const data = await collectUpdates({
+            report,
+            profileDir: profileDir(),
+            projectPath,
+            force: new URL(req.url || '/', 'http://127.0.0.1').searchParams.get('refresh') === '1',
+          });
+          sendJson(res, 200, data);
+        } catch (error) {
+          sendJson(res, 500, { error: 'updates-failed: ' + (error instanceof Error ? error.message : String(error)) });
+        }
+      },
+    }),
+  );
+
+  ctx.effect(() =>
+    ctx.webServer.register({
+      kind: 'exact',
+      path: APPLY_ROUTE,
+      handler: async (req, res) => {
+        if (req.method !== 'POST') {
+          sendJson(res, 405, { error: 'method-not-allowed' });
+          return;
+        }
+        const state = await readState();
+        const projectPath = state.project && state.project.path ? state.project.path : null;
+        try {
+          const body = await jsonBody(req);
+          const ids = Array.isArray(body && body.ids) ? body.ids.filter((x) => typeof x === 'string') : [];
+          if (!ids.length) throw new Error('没有选择要更新的条目');
+          const report = projectPath ? await scanRoots({ roots: [projectPath], cache: latestCache, stack: await currentStack() }) : null;
+          const collection = await collectUpdates({ report, profileDir: profileDir(), projectPath });
+          const selected = collection.items.filter((item) => ids.includes(item.id));
+          if (!selected.length) throw new Error('选择的条目已失效，请刷新更新中心');
+          const result = await applyUpdates(selected, { projectPath, verify: body && body.verify === true });
+          sendJson(res, 200, result);
+        } catch (error) {
+          sendJson(res, 400, { error: error instanceof Error ? error.message : String(error) });
         }
       },
     }),
