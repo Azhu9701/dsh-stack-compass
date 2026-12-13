@@ -17,11 +17,11 @@ import path from 'node:path';
 import process from 'node:process';
 import { createLatestCache, findUsageEvidence, scanRoots } from './scanner.js';
 import { interpretComponent, interpretOverview, llmAvailable, overviewFacts, recommendFacts, recommendTech } from './ai.js';
-import { getBonfyArchive, getHistory, getTrending, getWeeklyTrending, listArchiveDates, listBonfyDates, listWeeklyKeys, readSnapshot } from './trending.js';
+import { getHistory, trendingIssue, listArchiveDates, listWeeklyKeys } from './trending.js';
 import { browseDirectories, clearState, confirmProject, parseRepoUrl, prepareProject, readProjectBrief, readState } from './project.js';
-import { stackFromConfig } from './stack-config.js';
+import { projectLanguages, stackFromConfig } from './stack-config.js';
 import { translateItems } from './translate.js';
-import { applyUpdates, collectUpdates } from './updates.js';
+import { createUpdateGate, collectUpdates } from './updates.js';
 import { listDshWorkspaces } from './workspaces.js';
 import { loadUserAdapters, probeEcosystem, removeUserAdapter, saveUserAdapter } from './ai-discover.js';
 
@@ -37,6 +37,7 @@ const WORKSPACES_ROUTE = '/project-ops/workspaces';
 const TRENDING_ROUTE = '/project-ops/trending';
 const RECOMMEND_ROUTE = '/project-ops/ai-recommend';
 const UPDATES_ROUTE = '/project-ops/updates';
+const PREFLIGHT_ROUTE = '/project-ops/updates/preflight';
 const APPLY_ROUTE = '/project-ops/updates/apply';
 const OVERVIEW_ROUTE = '/project-ops/ai-overview';
 const REPORT_ROUTE = '/project-ops/stack-report';
@@ -88,6 +89,13 @@ function suggestionsOf(config) {
 }
 
 export function apply(ctx, config) {
+  // 插件管理器是可选服务。缺少它时仍可使用榜单、扫描和依赖更新。
+  let manager;
+  ctx.inject(['pluginManager'], (scope) => {
+    manager = scope.pluginManager;
+    return () => { manager = undefined; };
+  });
+  const gate = createUpdateGate({ getPluginManager: () => manager });
   // 每次请求重新合并：自定义适配器可能刚被 AI 探索保存，不必重启插件
   const withTranslation = async (payload) => {
     if (!payload || !payload.today) return payload;
@@ -105,6 +113,19 @@ export function apply(ctx, config) {
     const custom = Array.isArray(base.adapters && base.adapters.custom) ? base.adapters.custom : [];
     return { ...base, adapters: { ...(base.adapters || {}), custom: [...custom, ...extra] } };
   };
+  // 雷达和更新中心同时打开，只共享进行中的读取。写入前仍独立核对项目。
+  const running = new Map();
+  function panelReport(project, force) {
+    const key = JSON.stringify([project.path, project.confirmedAt, force]);
+    if (!running.has(key)) {
+      const pending = currentStack().then(async stack => {
+        const report = await scanRoots({ roots: [project.path], cache: latestCache, force, stack });
+        return { ...report, languages: projectLanguages(report.components, stack) };
+      }).finally(() => running.delete(key));
+      running.set(key, pending);
+    }
+    return running.get(key);
+  }
   ctx.effect(() =>
     ctx.webServer.register({
       kind: 'exact',
@@ -234,6 +255,11 @@ export function apply(ctx, config) {
           return;
         }
         try {
+          const body = await jsonBody(req);
+          if (body?.projectPath && body.projectPath !== state.project.path) {
+            sendJson(res, 409, { error: '已切换项目，请刷新后重新解读' });
+            return;
+          }
           const [report, brief] = await Promise.all([
             scanRoots({ roots: [state.project.path], cache: latestCache, stack: await currentStack() }),
             readProjectBrief(state.project.path).catch(() => null),
@@ -289,7 +315,7 @@ export function apply(ctx, config) {
           force = false;
         }
         try {
-          const report = await scanRoots({ roots: [state.project.path], force, cache: latestCache, stack: await currentStack() });
+          const report = await panelReport(state.project, force);
           sendJson(res, 200, {
             ...report,
             project: state.project,
@@ -314,18 +340,12 @@ export function apply(ctx, config) {
         try {
           const url = new URL(req.url || '/', 'http://127.0.0.1');
           const force = url.searchParams.get('force') === '1';
-          const days = Number(url.searchParams.get('days') || 7);
+          const days = Number(url.searchParams.get('days') || 30);
           const dateKey = url.searchParams.get('date') || '';
           const period = url.searchParams.get('period') || 'daily';
-          if (period === 'weekly') {
-            const today = await getWeeklyTrending({ force });
-            const weeks = await listWeeklyKeys(12);
-            sendJson(res, 200, await withTranslation({ today, period, history: weeks.map((k) => ({ date: k, count: null })) }));
-            return;
-          }
           if (period === 'archive') {
-            const today = await getBonfyArchive({ date: dateKey, force });
             const archive = await listArchiveDates({ force });
+            const today = await trendingIssue(period, dateKey || archive.dates[0], force);
             const list = archive.dates.includes(today.date) ? archive.dates : [today.date, ...archive.dates];
             sendJson(res, 200, await withTranslation({
               today,
@@ -335,18 +355,11 @@ export function apply(ctx, config) {
             }));
             return;
           }
-          const history = await getHistory(days);
-          if (/^\d{4}-\d{2}-\d{2}$/.test(dateKey)) {
-            const snapshot = await readSnapshot(dateKey);
-            if (!snapshot) {
-              sendJson(res, 404, { error: '没有 ' + dateKey + ' 的快照' });
-              return;
-            }
-            sendJson(res, 200, await withTranslation({ today: snapshot, history, viewing: dateKey }));
-            return;
-          }
-          const today = await getTrending({ force });
-          sendJson(res, 200, await withTranslation({ today, history }));
+          const today = await trendingIssue(period, dateKey, force);
+          const history = period === 'weekly'
+            ? (await listWeeklyKeys(Infinity)).map(date => ({ date, count: null }))
+            : await getHistory(days);
+          sendJson(res, 200, await withTranslation({ today, history, period, viewing: dateKey }));
         } catch (error) {
           sendJson(res, 502, { error: 'trending-failed: ' + (error instanceof Error ? error.message : String(error)) });
         }
@@ -375,14 +388,11 @@ export function apply(ctx, config) {
         try {
           const body = await jsonBody(req).catch(() => ({}));
           const period = body && (body.period === 'weekly' || body.period === 'archive') ? body.period : 'daily';
+          if (body?.projectPath && body.projectPath !== state.project.path) throw new Error('已切换项目，请刷新后再推荐');
           const wantedDate = body && typeof body.date === 'string' ? body.date : '';
           const [report, trending, brief] = await Promise.all([
             scanRoots({ roots: [state.project.path], cache: latestCache, stack: await currentStack() }),
-            period === 'weekly'
-              ? getWeeklyTrending({ force: false })
-              : period === 'archive'
-                ? getBonfyArchive({ date: wantedDate })
-                : getTrending({ force: false }),
+            trendingIssue(period, wantedDate),
             readProjectBrief(state.project.path).catch(() => null),
           ]);
           const facts = recommendFacts({ ...report, project: state.project }, trending, brief);
@@ -407,14 +417,16 @@ export function apply(ctx, config) {
         const state = await readState();
         const projectPath = state.project && state.project.path ? state.project.path : null;
         try {
-          const report = projectPath ? await scanRoots({ roots: [projectPath], cache: latestCache, stack: await currentStack() }) : null;
+          const force = new URL(req.url || '/', 'http://127.0.0.1').searchParams.get('refresh') === '1';
+          const report = projectPath ? await panelReport(state.project, force) : null;
           const data = await collectUpdates({
             report,
             profileDir: profileDir(),
             projectPath,
-            force: new URL(req.url || '/', 'http://127.0.0.1').searchParams.get('refresh') === '1',
+            force,
           });
-          sendJson(res, 200, data);
+          // 只回传展示字段，更新时重新采集并校验，绝不接收客户端的待写入内容。
+          sendJson(res, 200, { ...data, projectPath, items: data.items.map(({ newContent, rawUrl, ...item }) => item) });
         } catch (error) {
           sendJson(res, 500, { error: 'updates-failed: ' + (error instanceof Error ? error.message : String(error)) });
         }
@@ -422,33 +434,54 @@ export function apply(ctx, config) {
     }),
   );
 
-  ctx.effect(() =>
-    ctx.webServer.register({
+  for (const route of [PREFLIGHT_ROUTE, APPLY_ROUTE]) {
+    ctx.effect(() => ctx.webServer.register({
       kind: 'exact',
-      path: APPLY_ROUTE,
+      path: route,
       handler: async (req, res) => {
         if (req.method !== 'POST') {
           sendJson(res, 405, { error: 'method-not-allowed' });
           return;
         }
-        const state = await readState();
-        const projectPath = state.project && state.project.path ? state.project.path : null;
         try {
+          const checking = route === PREFLIGHT_ROUTE;
           const body = await jsonBody(req);
-          const ids = Array.isArray(body && body.ids) ? body.ids.filter((x) => typeof x === 'string') : [];
-          if (!ids.length) throw new Error('没有选择要更新的条目');
+          const ids = body?.ids;
+          if (!Array.isArray(ids) || !ids.length || ids.some(id => !id || typeof id !== 'string') || new Set(ids).size !== ids.length) {
+            throw new Error('请选择有效且不重复的更新条目');
+          }
+          if (!checking && (body.confirm !== true || !body.token || typeof body.token !== 'string')) {
+            throw new Error('请先完成更新前校验，再确认更新');
+          }
+          const { project } = await readState();
+          const projectPath = project?.path || null;
+          if (checking && body.projectPath !== projectPath) throw new Error('当前项目已切换，请重新检查更新');
           const report = projectPath ? await scanRoots({ roots: [projectPath], cache: latestCache, stack: await currentStack() }) : null;
           const collection = await collectUpdates({ report, profileDir: profileDir(), projectPath });
-          const selected = collection.items.filter((item) => ids.includes(item.id));
-          if (!selected.length) throw new Error('选择的条目已失效，请刷新更新中心');
-          const result = await applyUpdates(selected, { projectPath, verify: body && body.verify === true });
+          const chosen = new Set(ids);
+          const selected = collection.items.filter(item => chosen.has(item.id));
+          if (selected.length !== ids.length || new Set(selected.map(item => item.id)).size !== ids.length) {
+            throw new Error('更新清单已变化，请刷新后重新选择');
+          }
+          if (checking) {
+            const targets = new Map(Array.isArray(body.targets) ? body.targets.map(t => [t?.id, t]) : []);
+            if (targets.size !== ids.length || body.targets.length !== ids.length || selected.some(item => {
+              const target = targets.get(item.id);
+              return !target || target.current !== item.current || target.latest !== item.latest ||
+                (item.source === 'skills' && (target.currentHash !== item.currentHash || target.latestHash !== item.latestHash));
+            })) throw new Error('目标版本已变化，请重新检查更新');
+          }
+          const fresh = (await readState()).project;
+          if (fresh?.path !== project?.path || fresh?.confirmedAt !== project?.confirmedAt) throw new Error('项目已变化，请重新校验');
+          const options = { projectPath, project, profileDir: profileDir() };
+          const result = checking ? await gate.preflight(selected, options) : await gate.apply(selected, { ...options, token: body.token });
           sendJson(res, 200, result);
         } catch (error) {
-          sendJson(res, 400, { error: error instanceof Error ? error.message : String(error) });
+          sendJson(res, 400, { ok: false, error: error instanceof Error ? error.message : String(error) });
         }
       },
-    }),
-  );
+    }));
+  }
 
   ctx.effect(() =>
     ctx.webServer.register({
@@ -533,7 +566,12 @@ export function apply(ctx, config) {
           return;
         }
         try {
-          const result = await interpretComponent(ctx, config, payload && payload.component);
+          const { project } = await readState();
+          if (!project?.path || payload?.component?.root !== project.path || (payload.projectPath && payload.projectPath !== project.path)) {
+            sendJson(res, 409, { error: '当前项目与组件不符，请刷新后重新解读' });
+            return;
+          }
+          const result = await interpretComponent(ctx, config, payload.component);
           sendJson(res, 200, result);
         } catch (error) {
           sendJson(res, 502, { error: error instanceof Error ? error.message : String(error) });

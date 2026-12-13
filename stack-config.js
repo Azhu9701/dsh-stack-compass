@@ -9,6 +9,8 @@ import process from 'node:process';
 export const DEFAULT_STACK_CONFIG = {
   // 要扫哪些生态；不在列表里的整段跳过。
   ecosystems: ['npm', 'cargo', 'go', 'python', 'c'],
+  // 热门榜只标记当前扫描实际命中的生态。自定义适配器可覆写语言别名。
+  languages: { npm: ['JavaScript', 'TypeScript'], cargo: ['Rust'], go: ['Go'], python: ['Python'], c: ['C', 'C++'] },
   // 各生态的清单文件名（用于发现项目目录）。
   manifests: {
     npm: 'package.json',
@@ -113,4 +115,15 @@ export function stackFromConfig(config) {
   if (stackOverride) parts.push(stackOverride);
   if (envRaw) parts.push(envRaw);
   return resolveStackConfig(...parts);
+}
+
+export function projectLanguages(components, stack) {
+  const result = new Set();
+  for (const { ecosystem } of components) {
+    const aliases = stack.languages?.[ecosystem];
+    for (const name of Array.isArray(aliases) ? aliases : [ecosystem]) {
+      if (typeof name === 'string' && name.trim()) result.add(name.trim().toLowerCase());
+    }
+  }
+  return [...result];
 }

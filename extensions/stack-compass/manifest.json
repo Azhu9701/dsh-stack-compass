@@ -1,9 +1,9 @@
 {
   "name": "技术罗盘",
-  "version": "1.7.1",
+  "version": "1.8.0",
   "apiVersion": "1",
-  "purpose": "在手机上查看电脑端同一项目的技术栈风险（颜色与进度条表示版本差距）和 GitHub 热门榜，只读展示，不改动仓库。",
-  "description": "技术栈风险与 GitHub 热门榜的手机视图。",
+  "purpose": "阅读开源早报，切换电脑端项目，查看技术栈风险。更新前需在电脑端校验，确认更新后可能修改项目、插件或 Skill。",
+  "description": "手机端开源早报、技术栈雷达与更新中心。",
   "author": "AIMAN",
   "placement": "panel",
   "capabilities": [

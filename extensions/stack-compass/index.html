@@ -6,498 +6,804 @@
 <title>技术罗盘</title>
 <style>
   :root {
-    --bg: var(--dsh-theme-background, #0b1020);
-    --surface: var(--dsh-theme-surface, #111827);
-    --border: var(--dsh-theme-border, rgba(148,163,184,.22));
-    --text: var(--dsh-theme-text, #e5e7eb);
-    --muted: var(--dsh-theme-text-secondary, #94a3b8);
-    --faint: var(--dsh-theme-text-muted, #64748b);
-    --primary: var(--dsh-theme-primary, #3b82f6);
-    --danger: var(--dsh-theme-danger, #ef4444);
-    --ok: #22c55e;
-    --warn: #f59e0b;
-    --info: #38bdf8;
+    color-scheme: light dark;
+    --paper: var(--dsh-theme-background, Canvas);
+    --tile: var(--dsh-theme-surface, var(--paper));
+    --ink: var(--dsh-theme-text, CanvasText);
+    --sub: var(--dsh-theme-text-secondary, color-mix(in srgb, var(--ink) 67%, var(--paper)));
+    --line: var(--dsh-theme-border, color-mix(in srgb, var(--ink) 16%, var(--paper)));
+    --accent: color-mix(in srgb, var(--ink) 32%, #f34938);
+    --wash: color-mix(in srgb, var(--accent) 11%, var(--paper));
+    --red: var(--dsh-theme-danger, var(--accent));
+    --green: color-mix(in srgb, var(--ink) 36%, #21aa7e);
+    --orange: color-mix(in srgb, var(--ink) 34%, #e48a19);
+    --code: ui-monospace, Menlo, monospace;
+    --serif: 'Songti SC', STSong, 'Noto Serif SC', serif;
   }
-  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); }
-  body { font: 15px/1.6 -apple-system, BlinkMacSystemFont, "PingFang SC", "Noto Sans SC", sans-serif; }
-  .page { padding: 12px 14px calc(28px + env(safe-area-inset-bottom)); }
-  .row { display: flex; align-items: center; gap: 8px; }
-  .grow { flex: 1 1 auto; min-width: 0; }
-  h1 { font-size: 17px; margin: 0 0 2px; }
-  h2 { font-size: 14px; margin: 18px 0 8px; display: flex; align-items: center; gap: 8px; }
-  h2 .count { font-size: 11px; color: var(--muted); font-weight: 400; }
-  .sub { font-size: 12px; color: var(--muted); }
-  .stats { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin: 12px 0 4px; }
-  .stat { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 9px 10px; }
-  .stat .k { font-size: 11px; color: var(--muted); }
-  .stat .n { font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; }
-  .stat .t { font-size: 10.5px; color: var(--faint); }
-  .tabs { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 4px; margin: 4px 0 10px; }
-  .tab { flex: 0 0 auto; min-height: 36px; padding: 6px 14px; border-radius: 999px; border: 1px solid var(--border); background: transparent; color: var(--muted); font-size: 13px; }
-  .tab.on { color: var(--text); border-color: var(--primary); background: color-mix(in srgb, var(--primary) 14%, transparent); }
-  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 11px 12px; margin-bottom: 9px; }
-  .card.tap { cursor: pointer; }
-  .card.tap:active { opacity: .82; }
-  .card .name { font-weight: 650; font-size: 14px; word-break: break-all; }
-  .card .meta { font-size: 11.5px; color: var(--muted); margin-top: 3px; }
-  .card .gap { font-size: 11.5px; color: var(--muted); margin-top: 5px; }
-  .bar { height: 5px; border-radius: 999px; background: rgba(148,163,184,.18); margin-top: 8px; overflow: hidden; }
-  .bar i { display: block; height: 100%; border-radius: 999px; }
-  .risk-high { color: var(--danger); }
-  .pill { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 11px; border: 1px solid currentColor; }
-  .item { padding: 10px 2px; border-bottom: 1px solid var(--border); }
-  .item:last-child { border-bottom: 0; }
-  .repo { font-size: 13.5px; font-weight: 650; word-break: break-all; }
-  .desc { font-size: 12.5px; color: var(--muted); line-height: 1.65; margin-top: 4px; }
-  .num { font-size: 11.5px; color: var(--muted); white-space: nowrap; }
-  .foot { margin-top: 16px; font-size: 11px; color: var(--faint); line-height: 1.7; }
-  .btn { min-height: 38px; padding: 8px 14px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface); color: var(--text); font-size: 13px; }
-  .btn.primary { background: color-mix(in srgb, var(--primary) 18%, transparent); border-color: var(--primary); }
-  .btn.block { width: 100%; margin-top: 10px; }
-  .btn[disabled] { opacity: .5; }
-  .chips { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 4px; margin-bottom: 8px; }
-  .chip { flex: 0 0 auto; min-height: 32px; padding: 4px 12px; border-radius: 999px; border: 1px solid var(--border); background: transparent; color: var(--muted); font-size: 12px; }
-  .chip.on { color: var(--text); border-color: var(--primary); }
-  .select { min-height: 36px; padding: 4px 8px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface); color: var(--text); font-size: 12.5px; max-width: 60%; }
-  .empty, .error { padding: 22px 10px; text-align: center; color: var(--muted); font-size: 13px; }
-  .error { color: var(--danger); }
-  .skel { height: 64px; border-radius: 12px; background: var(--surface); opacity: .5; margin-bottom: 9px; }
-  .sheet-mask { position: fixed; inset: 0; background: rgba(0,0,0,.5); display: flex; align-items: flex-end; z-index: 20; }
-  .sheet { width: 100%; max-height: 88vh; overflow: auto; background: var(--bg); border-radius: 16px 16px 0 0; border-top: 1px solid var(--border); padding: 14px 16px calc(20px + env(safe-area-inset-bottom)); }
-  .sheet h3 { margin: 0 0 4px; font-size: 16px; word-break: break-all; }
-  .sheet .close { position: sticky; top: 0; float: right; }
-  .sheet .meta { display: flex; gap: 6px; flex-wrap: wrap; margin: 8px 0 10px; }
-  .sheet .tag { padding: 1px 8px; border-radius: 6px; font-size: 11px; background: var(--surface); border: 1px solid var(--border); color: var(--muted); }
+  * { box-sizing: border-box; min-width: 0; }
+  [hidden] { display: none !important; }
+  body { margin: 0; color: var(--ink); background: var(--paper); font: 14px/1.6 -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Noto Sans SC', sans-serif; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+  .page { max-width: 680px; margin: auto; padding: 6px max(14px, env(safe-area-inset-right)) calc(36px + env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left)); }
+  h1, h2, h3, h4, p { margin: 0; }
+  h1 { font: 700 28px/1.4 var(--serif); letter-spacing: .04em; }
+  h2, h3 { font-size: 18px; line-height: 1.4; }
+  h4 { font-size: 14px; }
+  button, input, select { color: inherit; font: inherit; background: transparent; border: 0; padding: 0; }
+  button, select, input[type=search], .btn { min-height: 40px; }
+  button, a, select, label { touch-action: manipulation; cursor: pointer; }
+  button { border-radius: 7px; font-size: 14px; }
+  button:enabled:active, a:active { background: var(--wash); }
+  button:disabled, select:disabled { opacity: .45; cursor: default; }
+  :is(button, input, select, a):focus-visible { outline: 2px solid var(--dsh-theme-primary, var(--accent)); outline-offset: 2px; }
+  select, input[type=search], .btn { border: 1px solid var(--line); border-radius: 8px; background: var(--tile); padding-inline: 9px; }
+  input[type=search] { font-size: 16px; width: 100%; }
+  input[type=checkbox] { accent-color: var(--accent); width: 24px; height: 24px; margin: 0; }
+  select { font-size: 14px; max-width: 100%; }
+  option { background: var(--tile); color: var(--ink); }
+  a { color: var(--accent); text-underline-offset: 3px; }
+  svg { width: 17px; height: 17px; flex: none; vertical-align: middle; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.7; }
+  .row, .byline, .foot { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; }
+  .grow { flex: 1 1 0; }
+  .tail { margin-left: auto; }
+  .primary { color: var(--paper); background: var(--ink); border-color: var(--ink); font-weight: 550; }
+  .primary:enabled:active { color: var(--ink); }
+  .text { color: var(--accent); font-size: 13px; padding-inline: 4px; }
+  .note, .byline, .foot, .meta { font-size: 13px; color: var(--sub); }
+  .note { margin-top: 8px; }
+  .empty, .error, .loading { padding: 18px 0; color: var(--sub); font-size: 14px; }
+  .error, .high { color: var(--red); }
+  .medium { color: var(--orange); }
+  .ok, .growth { color: var(--green); }
+  .low, .types, .unknown { color: var(--sub); }
+  .loading progress { display: block; width: 100%; height: 5px; margin-top: 8px; accent-color: var(--accent); }
+  .project { display: flex; align-items: center; gap: 6px; font-size: 18px; font-weight: 600; text-align: left; }
+  .project svg:first-child, .imprint { color: var(--accent); }
+  #project { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .mast { position: sticky; top: 0; z-index: 2; display: grid; grid-template-columns: 1fr 1fr 1fr; margin-top: 4px; background: var(--paper); border-bottom: 2px solid var(--ink); }
+  .mast button { color: var(--sub); line-height: 1.25; font-size: 13px; }
+  .mast button[aria-current] { color: var(--ink); font-weight: 650; }
+  #badge { margin-left: 4px; font-size: 12px; border-radius: 4px; padding: 1px 4px; background: var(--wash); }
+  section { padding-top: 18px; scroll-margin-top: 48px; outline: none; }
+  section + section { margin-top: 18px; border-top: 1px solid var(--ink); }
+  .imprint { font: 500 12px/1.6 var(--code); letter-spacing: .08em; }
+  .periods { display: flex; gap: 4px; }
+  .periods button { padding-inline: 6px; color: var(--sub); border-radius: 0; }
+  .periods [aria-pressed=true] { color: var(--accent); font-weight: 600; box-shadow: inset 0 -2px; }
+  .calendar { display: flex; gap: 5px; margin-top: 10px; }
+  .calendar .step { flex: none; width: 40px; }
+  .calendar select { flex: 1 1 auto; text-align: center; }
+  .trend-meta { min-height: 42px; margin-block: 3px; }
+  .story { border-top: 1px solid var(--line); display: grid; grid-template-columns: 25px minmax(0, 1fr); gap: 8px; padding: 20px 0; }
+  .rank { font: 400 18px/1.45 Georgia, var(--serif); color: var(--sub); letter-spacing: -.035em; }
+  .story:first-child { border-color: var(--ink); }
+  .story:first-child .rank { color: var(--accent); font-weight: 600; }
+  .repo { font-size: 18px; line-height: 1.45; letter-spacing: -.01em; font-weight: 600; }
+  .repo a { display: inline-block; min-height: 28px; max-width: 100%; color: inherit; text-decoration: none; }
+  .repo a:active { color: var(--accent); }
+  .owner { color: var(--sub); font-weight: 450; }
+  .byline { gap: 3px 9px; font-size: 12px; }
+  .stars { margin-left: auto; }
+  .tag { font-size: 12px; font-weight: 500; padding: 1px 5px; border-radius: 4px; color: var(--accent); background: var(--wash); }
+  .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: currentColor; margin-right: 6px; flex: none; }
+  .dot[data-lang] { color: var(--orange); }
+  .description { margin-top: 10px; font-size: 16px; line-height: 1.6; overflow-wrap: anywhere; text-wrap: pretty; }
+  .description p + p { margin-top: 14px; }
+  .editor-note { margin-top: 16px; border-left: 2px solid var(--accent); padding-left: 12px; }
+  .editor-note b { color: var(--accent); margin-right: 6px; }
+  .foot { padding-top: 8px; border-top: 1px solid var(--line); }
+  .meter { display: flex; gap: 3px; margin: 14px 0 6px; height: 9px; }
+  .meter i { border-radius: 2px; background: currentColor; }
+  .legend, .filters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 3px 8px; }
+  .legend button { display: flex; align-items: center; padding: 0 7px; font-size: 13px; }
+  .legend b { margin-left: auto; font-size: 14px; }
+  .filters { gap: 8px; margin-top: 10px; }
+  .filters input { grid-column: 1 / -1; }
+  .options { justify-content: space-between; }
+  .options label { display: flex; align-items: center; gap: 5px; min-height: 40px; }
+  .sources { display: flex; flex-wrap: wrap; gap: 3px; margin: 8px 0; }
+  .sources button { flex: auto; padding: 0 4px; font-size: 13px; }
+  :is(.sources, .legend) [aria-pressed=true] { background: var(--wash); color: var(--accent); font-weight: 600; }
+  .entry { display: block; width: 100%; border-top: 1px solid var(--line); border-radius: 0; padding: 12px 2px; text-align: left; }
+  .entry .meta { display: block; margin-top: 3px; }
+  .version { font: 12px/1.6 var(--code); color: var(--sub); }
+  .version b { color: var(--ink); font-weight: 500; }
+  .sheet { position: fixed; inset: auto 0 0; margin: 0 auto; width: min(100%, 680px); max-width: 100%; max-height: 90vh; max-height: 90dvh; background: var(--paper); color: var(--ink); border: 1px solid var(--line); border-radius: 16px 16px 0 0; padding: 0 16px calc(24px + env(safe-area-inset-bottom)); overflow: auto; overscroll-behavior: contain; }
+  .sheet::backdrop { background: rgba(0,0,0,.45); }
+  .sheet-head { position: sticky; top: 0; z-index: 1; padding: 10px 0; background: var(--paper); border-bottom: 1px solid var(--line); margin-bottom: 12px; }
+  .sheet .btn:not(#close) { width: 100%; margin-top: 12px; min-height: 44px; }
   .sheet .sec { margin-top: 14px; }
-  .sheet .sec h4 { margin: 0 0 5px; font-size: 11.5px; color: var(--muted); font-weight: 650; }
-  .sheet .sec ul, .sheet .sec ol { margin: 0; padding-left: 18px; font-size: 13px; line-height: 1.65; }
-  .sheet .sec li { margin-bottom: 4px; }
-  .block { border-left: 2px solid var(--border); padding-left: 9px; margin-top: 8px; }
-  .block.benefit { border-color: var(--ok); }
-  .block.risk { border-color: var(--warn); }
-  .block.action { border-color: var(--info); }
-  .block .lb { font-size: 10.5px; font-weight: 650; }
-  .block.benefit .lb { color: var(--ok); }
-  .block.risk .lb { color: var(--warn); }
-  .block.action .lb { color: var(--info); }
-  .block .tx { font-size: 12.5px; line-height: 1.6; margin-top: 2px; }
-  .note { font-size: 11px; color: var(--faint); line-height: 1.65; margin-top: 10px; }
-  .link { color: var(--primary); text-decoration: none; }
-  a.repo { display: inline; color: var(--text); }
-  a.repo:active { color: var(--primary); }
-  a.url { display: block; }
-  .pick { display: block; width: 100%; text-align: left; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; margin-bottom: 8px; color: inherit; font: inherit; }
-  .pick:active { opacity: .85; }
-  .pick .t { font-weight: 650; font-size: 13.5px; }
-  .pick .p { font-size: 11px; color: var(--muted); margin-top: 2px; word-break: break-all; }
-  .picker-status { font-size: 12px; color: var(--muted); }
-  .upd { display:block; width:100%; text-align:left; background:var(--surface); border:1px solid var(--border); border-radius:10px; padding:9px 11px; margin-bottom:7px; color:inherit; font:inherit; }
-  .upd.imp { border-left:3px solid var(--danger); }
-  .upd .n { font-size:13px; font-weight:650; word-break:break-all; }
-  .upd .v { font-family: ui-monospace, Menlo, monospace; font-size:11.5px; color:var(--muted); margin-top:2px; }
-  .upd .s { font-size:11.5px; color:var(--muted); margin-top:3px; line-height:1.55; }
-  .url { font-size: 12px; word-break: break-all; color: var(--muted); background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; margin-top: 8px; user-select: text; -webkit-user-select: text; }
-  /* ---- 排版与可访问性打磨 ---- */
-  h1, h2, .sheet h3, .repo { text-wrap: balance; }
-  .desc, .note, .item .num { text-wrap: pretty; }
-  .stat .n, .num, .upd .v, .select { font-variant-numeric: tabular-nums; }
-  .btn, .tab, .chip, .card, .item, .upd, .select { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
-  .btn:hover, .tab:hover { background: var(--surface); border-color: var(--primary); }
-  .btn:focus-visible, .tab:focus-visible, .chip:focus-visible, .card:focus-visible, .upd:focus-visible, a:focus-visible {
-    outline: 2px solid var(--primary); outline-offset: 2px;
+  .sheet ul { margin: 4px 0; padding-left: 20px; }
+  .sheet li + li { margin-top: 6px; }
+  .sheet .full { white-space: pre-wrap; }
+  .sheet .url { display: block; margin-block: 14px; user-select: text; -webkit-user-select: text; }
+  .info { padding: 12px; background: var(--wash); border-radius: 9px; margin-block: 12px; font-size: 14px; }
+  @supports not (color: color-mix(in srgb, black, white)) {
+    :root {
+      --accent: var(--dsh-theme-danger, var(--ink));
+      --green: var(--dsh-theme-primary, var(--ink));
+      --orange: var(--ink);
+      --sub: var(--dsh-theme-text-secondary, var(--ink));
+      --line: var(--dsh-theme-border, var(--sub));
+      --wash: var(--tile);
+    }
   }
-  .sheet, .sheet-mask { overscroll-behavior: contain; }
-  .repo, .upd .n { overflow-wrap: anywhere; }
-  @media (prefers-reduced-motion: reduce) {
-    .bar i { transition: none !important; }
-    .btn:active, .card:active { transform: none; }
+  @media (max-width: 505px) { .imprint { display: none; } }
+  @media (max-width: 350px) {
+    .page { padding-inline: 10px; }
+    h1 { font-size: 24px; }
+    .row { column-gap: 6px; }
+    .periods button { padding-inline: 5px; }
+    .btn, select { padding-inline: 6px; }
+    .story { grid-template-columns: 21px minmax(0, 1fr); gap: 6px; }
+    .rank { font-size: 18px; line-height: 1.45; }
   }
-  @media (prefers-reduced-motion: no-preference) { .bar i { transition: width .3s ease; } }
 </style>
 </head>
 <body>
-<div class="page">
-  <div class="row">
-    <div class="grow">
-      <h1>技术罗盘</h1>
-      <div class="sub" id="project">正在读取项目…</div>
-    </div>
+<main class="page">
+  <header class="row">
+    <button class="project grow" id="switchBtn" aria-haspopup="dialog" aria-label="切换项目">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h5l3 3h6a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+      <span id="project">选择项目</span>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg>
+    </button>
     <button class="btn" id="refresh">刷新</button>
-    <button class="btn" id="switchBtn">切换</button>
-  </div>
+    <button class="btn primary" id="recommend" aria-haspopup="dialog" aria-describedby="projectInfo" disabled>AI 推荐</button>
+  </header>
+  <nav class="mast" id="nav" aria-label="本页导航">
+    <button data-jump="digest" aria-current="location">热门榜</button>
+    <button data-jump="radar">技术栈雷达</button>
+    <button data-jump="releases">更新中心<span id="badge" hidden></span></button>
+  </nav>
 
-  <div class="stats" id="stats"></div>
+  <section id="digest" aria-labelledby="digestTitle" tabindex="-1">
+    <div class="row">
+      <h1 id="digestTitle">开源早报</h1><span class="imprint">GITHUB TRENDING</span>
+      <div class="periods tail" id="periodTabs" role="group" aria-label="榜单周期">
+        <button data-period="daily" aria-pressed="true">日榜</button>
+        <button data-period="weekly" aria-pressed="false">周榜</button>
+        <button data-period="archive" aria-pressed="false">归档</button>
+      </div>
+    </div>
+    <div class="calendar" id="calendar" hidden>
+      <button class="step btn" id="older" aria-label="上一期"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg></button>
+      <select id="archiveYear" aria-label="归档年份" hidden></select>
+      <select id="issueDate" aria-label="日期"></select>
+      <button class="step btn" id="newer" aria-label="下一期"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>
+    </div>
+    <div class="row trend-meta" id="trendBar" hidden>
+      <span class="meta grow" id="trendMeta" role="status"></span>
+      <button class="text" id="language" aria-pressed="false">看原文</button>
+    </div>
+    <div id="trending"></div>
+    <div class="foot" id="trendFoot" hidden><span id="source" class="grow"></span><button class="text" data-jump="digest">回到顶部 ↑</button></div>
+  </section>
 
-  <button class="btn primary block" id="overviewBtn">AI 分析现状</button>
+  <section id="radar" aria-labelledby="radarTitle" tabindex="-1">
+    <div class="row"><h2 id="radarTitle">技术栈雷达</h2><span class="meta" id="total"></span><button class="text tail" id="overviewBtn" aria-haspopup="dialog" disabled>AI 解读</button></div>
+    <div class="note" id="projectInfo"></div>
+    <div id="tools" hidden>
+      <div class="meter" id="meter" aria-hidden="true"></div>
+      <div class="legend" id="legend" role="group" aria-label="按风险筛选"></div>
+      <div class="filters">
+        <input type="search" id="query" aria-label="搜索组件或服务" placeholder="搜索组件或服务">
+        <select id="service" aria-label="筛选服务"></select>
+        <select id="sort" aria-label="排序"><option value="risk">风险优先</option><option value="name">组件名称</option><option value="service">所属服务</option></select>
+      </div>
+      <div class="row options meta">
+        <label><input id="production" type="checkbox">只看生产依赖</label>
+        <label><input id="quiet" type="checkbox" checked>隐藏已最新</label>
+      </div>
+      <div class="row"><span class="meta" id="stackCount" role="status"></span><button class="text tail" id="reset">清除筛选</button></div>
+    </div>
+    <div id="stack"></div>
+    <p class="note">风险分反映版本差距，仅供安排升级顺序。漏洞情况需另行核实。</p>
+  </section>
 
-  <h2>技术栈风险 <span class="count" id="stackCount"></span></h2>
-  <div class="chips" id="riskChips">
-    <button class="chip on" data-filter="all">全部</button>
-    <button class="chip" data-filter="high">需优先升级</button>
-    <button class="chip" data-filter="medium">建议排期</button>
-    <button class="chip" data-filter="dev-free">只看生产依赖</button>
-  </div>
-  <div id="stack"><div class="skel"></div><div class="skel"></div></div>
-
-  <h2>更新中心 <span class="count" id="updCount"></span></h2>
-  <div id="updates"><div class="skel"></div></div>
-
-  <h2>热门榜 <span class="count" id="trendMeta"></span></h2>
-  <div class="tabs" id="periodTabs">
-    <button class="tab on" data-period="daily">今日热门</button>
-    <button class="tab" data-period="weekly">本周热门</button>
-    <button class="tab" data-period="archive">归档</button>
-  </div>
-  <div class="row" id="dateBar" style="display:none;margin-bottom:8px">
-    <span class="sub">日期</span>
-    <select class="select grow" id="archiveDate"></select>
-  </div>
-  <div id="trending"><div class="skel"></div><div class="skel"></div></div>
-
-  <div class="foot" id="foot">风险分只表示版本差距幅度，不是漏洞结论；热门榜每天一份快照，简介由电脑端翻译后返回。</div>
-</div>
-
+  <section id="releases" aria-labelledby="releaseTitle" tabindex="-1">
+    <div class="row"><h2 id="releaseTitle">更新中心</h2><span id="updCount" class="meta" role="status"></span></div>
+    <div class="sources" id="sources" role="group" aria-label="更新来源"></div>
+    <div id="updates"></div>
+    <div class="foot"><button class="text tail" data-jump="digest">回到顶部 ↑</button></div>
+  </section>
+</main>
+<dialog class="sheet" id="sheet" aria-labelledby="sheetTitle">
+  <div class="row sheet-head"><h3 class="grow" id="sheetTitle"></h3><button class="btn" id="close" autofocus>关闭</button></div>
+  <div id="sheetBody"></div>
+</dialog>
 <script>
-(function () {
-  const state = { report: null, trending: null, period: 'daily', filter: 'all', archiveDates: [], loading: false };
-  const $ = (id) => document.getElementById(id);
+// 数据通道只访问插件自身的 Host 路由。站外地址仅用于可点击的链接。
+const compass = (() => {
+  'use strict';
+  const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'}[c]));
+  const nf = n => Number.isFinite(n) ? n.toLocaleString('zh-CN') : '—';
+  const issueLabel = date => date.replace(/^(\d{4})-W(\d{2})$/, '$1 年第 $2 周');
+  const riskNames = { high: '优先升级', medium: '建议排期', low: '小幅落后', unknown: '待核验', ok: '已是最新', types: '类型定义' };
+  const sources = { all: '全部', deps: '依赖', plugins: '插件', skills: 'Skill' };
 
-  function nf(value) { const n = Number(value); return Number.isFinite(n) ? n.toLocaleString('zh-CN') : '—'; }
-  function esc(text) { return String(text == null ? '' : text).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
-
-  async function get(path) {
-    const res = await fetch(path, { headers: { accept: 'application/json' } });
-    let body = null;
-    try { body = await res.json(); } catch (e) { body = null; }
-    if (!res.ok) {
-      const msg = body && (body.message || body.error) ? String(body.message || body.error) : 'HTTP ' + res.status;
-      const err = new Error(msg); err.status = res.status; throw err;
+  async function request(path, payload) {
+    const headers = { accept: 'application/json' };
+    const options = { headers };
+    if (payload !== undefined) {
+      headers['content-type'] = 'application/json';
+      options.method = 'POST';
+      options.body = JSON.stringify(payload);
     }
-    return body;
-  }
-  async function post(path, payload) {
-    const res = await fetch(path, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json' }, body: JSON.stringify(payload || {}) });
-    let body = null;
-    try { body = await res.json(); } catch (e) { body = null; }
-    if (!res.ok) throw new Error(body && (body.error || body.message) ? String(body.error || body.message) : 'HTTP ' + res.status);
-    return body;
-  }
-
-  function color(score) { return score >= 80 ? 'var(--danger)' : score >= 45 ? 'var(--warn)' : 'var(--info)'; }
-
-  function renderStats(report) {
-    const s = (report && report.summary) || {};
-    $('stats').innerHTML = [
-      ['需要处理', (s.high || 0) + (s.medium || 0) + (s.low || 0), '共 ' + nf(s.total) + ' 个组件', ''],
-      ['需优先升级', s.high || 0, '跨大版本或已 EOL', 'risk-high'],
-      ['建议排期', s.medium || 0, '多个小版本落后', ''],
-      ['已是最新', s.ok || 0, '含 ' + nf(s.types) + ' 个类型定义', ''],
-    ].map(([k, v, t, cls]) => '<div class="stat"><div class="k">' + k + '</div><div class="n ' + cls + '">' + nf(v) + '</div><div class="t">' + t + '</div></div>').join('');
+    const response = await fetch(path, options);
+    let data;
+    try { data = await response.json(); } catch { data = null; }
+    if (!response.ok || !data || typeof data !== 'object') {
+      const message = data?.message || data?.error || (response.ok ? '电脑端没有返回有效数据' : 'HTTP ' + response.status);
+      throw Object.assign(new Error(message), { status: response.status, data });
+    }
+    return data;
   }
 
-  function filteredComponents(report) {
-    const all = report && Array.isArray(report.components) ? report.components : [];
-    return all.filter((c) => {
-      if (state.filter === 'high') return c.risk === 'high';
-      if (state.filter === 'medium') return c.risk === 'medium';
-      if (state.filter === 'dev-free') return c.depType !== 'dev' && (c.risk === 'high' || c.risk === 'medium' || c.risk === 'low');
-      return c.risk === 'high' || c.risk === 'medium' || c.risk === 'low' || c.risk === 'unknown';
-    });
-  }
-
-  function renderStack(report) {
-    const rows = filteredComponents(report).slice(0, 30);
-    $('stackCount').textContent = rows.length ? rows.length + ' 项' : '';
-    if (!rows.length) { $('stack').innerHTML = '<div class="empty">这个筛选下没有组件。</div>'; return; }
-    $('stack').innerHTML = rows.map((c, i) => {
-      const pct = Math.max(6, Math.min(100, c.score || 0));
-      return '<div class="card tap" data-index="' + i + '">'
-        + '<div class="name">' + esc(c.name) + '</div>'
-        + '<div class="meta">' + esc(c.service || '') + (c.depType === 'dev' ? ' · 开发依赖' : '') + ' · ' + esc(c.installed || '未解析') + ' → ' + esc(c.latest || '未知') + '</div>'
-        + '<div class="bar"><i style="width:' + pct + '%;background:' + color(c.score) + '"></i></div>'
-        + '<div class="gap">' + esc(c.gap ? c.gap.label : '') + ' · 危险度 ' + nf(c.score) + '</div>'
-        + '</div>';
-    }).join('');
-    Array.from(document.querySelectorAll('#stack .card')).forEach((node) => {
-      node.addEventListener('click', () => openComponent(rows[Number(node.dataset.index)]));
-    });
-  }
-
-  function renderTrending(t) {
-    const today = t && t.today ? t.today : {};
-    const items = Array.isArray(today.items) ? today.items : [];
-    $('trendMeta').textContent = (today.date || '') + (t && t.translation && t.translation.available ? '' : '');
-    if (!items.length) { $('trending').innerHTML = '<div class="empty">这个周期还没有榜单数据。</div>'; return; }
-    state.trendingItems = items;
-    $('trending').innerHTML = items.map((item, index) => '<div class="item">'
-      + '<div class="row" style="align-items:baseline;gap:6px">'
-      + '<a class="repo link" href="' + esc(item.url || ('https://github.com/' + item.repo)) + '">' + esc(item.repo) + '</a>'
-      + (item.isNew ? '<span class="pill" style="color:var(--ok)">新</span>' : '')
-      + '<button class="chip" style="margin-left:auto;min-height:26px;padding:1px 9px" data-trend="' + index + '">详情</button>'
-      + '</div>'
-      + '<div class="desc">' + esc(item.descriptionZh || item.description || '—') + '</div>'
-      + '<div class="num" style="margin-top:4px">' + esc(item.language || '') + ' · ★ ' + nf(item.stars) + (item.starsToday ? ' · +' + nf(item.starsToday) + (item.growthUnit === 'week' || state.period === 'weekly' ? ' 本周' : ' 今日') : '') + '</div>'
-      + '</div>').join('');
-    Array.from(document.querySelectorAll('#trending [data-trend]')).forEach((node) => {
-      node.addEventListener('click', () => openRepo(items[Number(node.dataset.trend)]));
-    });
-  }
-
-  function openRepo(item) {
-    if (!item) return;
-    const url = item.url || ('https://github.com/' + item.repo);
-    const mask = openSheet(
-      '<button class="btn close">关闭</button>'
-      + '<h3>' + esc(item.repo) + '</h3>'
-      + '<div class="sub">' + esc(item.language || '') + ' · ★ ' + nf(item.stars) + (item.starsToday ? ' · +' + nf(item.starsToday) + (item.growthUnit === 'week' ? ' 本周' : ' 今日') : '') + '</div>'
-      + '<div class="sec"><h4>简介</h4><div class="tx">' + esc(item.descriptionZh || item.description || '—') + '</div></div>'
-      + (item.descriptionZh && item.description ? '<div class="note">原文：' + esc(item.description) + '</div>' : '')
-      + '<h4 style="margin-top:14px;font-size:11.5px;color:var(--muted)">仓库地址</h4>'
-      + '<a class="url link" href="' + esc(url) + '">' + esc(url) + '</a>'
-      + '<a class="btn primary block" style="display:block;text-align:center;text-decoration:none;line-height:22px" href="' + esc(url) + '">在浏览器打开</a>'
-      + '<button class="btn block" id="copyUrlBtn">复制链接</button>'
-      + '<div class="note" id="openTip">外链由 App 内置浏览器打开，不会离开这一页；打不开时可以复制地址到浏览器。</div>'
-    );
-    const tip = mask.querySelector('#openTip');
-    mask.querySelector('#copyUrlBtn').addEventListener('click', async () => {
-      try {
-        await navigator.clipboard.writeText(url);
-        tip.textContent = '已复制：' + url;
-      } catch (e) {
-        tip.textContent = '复制失败，请长按上方地址手动复制。';
-      }
-    });
-  }
-
-  async function openSwitch() {
-    const mask = openSheet('<button class="btn close">关闭</button><h3>切换项目</h3><div class="picker-status" id="swStatus">正在读取可切换的项目…</div><div id="swList"></div>');
-    const status = mask.querySelector('#swStatus');
-    const list = mask.querySelector('#swList');
+  function safeUrl(raw) {
     try {
-      const data = await get('/project-ops/workspaces');
-      const workspaces = Array.isArray(data.workspaces) ? data.workspaces : [];
-      status.textContent = '选择要扫描的项目（来自这台电脑上 DSH 打开过的目录）';
-      list.innerHTML = workspaces.length
-        ? workspaces.map((w) =>
-            '<button class="pick" data-path="' + esc(w.path) + '" data-name="' + esc(w.name) + '">'
-            + '<div class="t">' + esc(w.name) + (w.detected ? ' · 含清单' : '') + '</div>'
-            + '<div class="p">' + esc(w.sessions) + ' 个会话 · ' + esc(w.path) + '</div>'
-            + '</button>').join('')
-        : '<div class="empty">这台电脑上还没有打开过的项目目录。</div>';
-      Array.from(list.querySelectorAll('.pick')).forEach((node) => {
-        node.addEventListener('click', async () => {
-          const path = node.dataset.path;
-          status.textContent = '正在校验 ' + path + ' …';
-          try {
-            const preview = await post('/project-ops/project/prepare', { kind: 'local', value: path });
-            status.textContent = '正在切换…';
-            await post('/project-ops/project/confirm', { kind: preview.kind, path: preview.path, name: preview.name, url: preview.url });
-            document.body.removeChild(mask);
-            await loadAll();
-          } catch (error) {
-            status.textContent = '切换失败：' + error.message;
-          }
-        });
-      });
-    } catch (error) {
-      status.textContent = '读取失败：' + error.message;
-    }
+      const url = new URL(raw);
+      if (['https:', 'http:'].includes(url.protocol) && !url.username && !url.password) return url.href;
+    } catch { /* 缺少可用地址时不生成链接。 */ }
+    return '';
   }
-
-  function fillArchiveDates(t) {
-    const bar = $('dateBar');
-    if (state.period !== 'archive') { bar.style.display = 'none'; return; }
-    bar.style.display = '';
-    const dates = (t && Array.isArray(t.history) ? t.history : []).map((e) => e.date);
-    const current = t && t.today ? t.today.date : '';
-    state.archiveDates = dates;
-    const byYear = new Map();
-    for (const d of dates) { const y = d.slice(0, 4); if (!byYear.has(y)) byYear.set(y, []); byYear.get(y).push(d); }
-    $('archiveDate').innerHTML = Array.from(byYear.entries()).map(([year, list]) =>
-      '<optgroup label="' + year + '">' + list.map((d) => '<option value="' + d + '"' + (d === current ? ' selected' : '') + '>' + d.slice(5) + '</option>').join('') + '</optgroup>'
-    ).join('');
+  function repoUrl(item) {
+    return safeUrl(item.url) || (/^[\w.-]+\/[\w.-]+$/.test(item.repo) ? 'https://github.com/' + item.repo : '');
   }
-
-  function renderUpdates(data) {
-    const items = data && Array.isArray(data.items) ? data.items : [];
-    state.updates = data || null;
-    $('updCount').textContent = items.length ? '共 ' + items.length + ' 条' + (data.counts && data.counts.important ? ' · 重要 ' + data.counts.important : '') : '';
-    if (!items.length) { $('updates').innerHTML = '<div class="empty">没有待更新的条目。</div>'; return; }
-    $('updates').innerHTML = items.map((item, i) =>
-      '<button class="upd' + (item.important ? ' imp' : '') + '" data-upd="' + i + '">'
-      + '<div class="n">' + esc(item.name) + (item.important ? ' <span class="pill" style="color:var(--danger)">重要</span>' : '') + '</div>'
-      + '<div class="v">' + esc(item.current) + ' → ' + esc(item.latest) + (item.publishedAt ? ' · ' + esc(String(item.publishedAt).slice(0, 10)) : '') + '</div>'
-      + '<div class="s">' + esc((item.notes && item.notes.summary) || item.summary || '无变更说明') + '</div>'
-      + '</button>').join('');
-    Array.from(document.querySelectorAll('#updates [data-upd]')).forEach((node) => {
-      node.addEventListener('click', () => openUpdate(items[Number(node.dataset.upd)]));
-    });
+  function link(url, content) {
+    return url ? `<a href="${esc(url)}" rel="noopener noreferrer">${content}</a>` : content;
   }
-
-  async function loadUpdates() {
-    try {
-      const data = await get('/project-ops/updates');
-      renderUpdates(data);
-    } catch (error) {
-      $('updates').innerHTML = '<div class="error">更新检查失败：' + esc(error.message) + '</div>';
-    }
-  }
-
-  function openUpdate(item) {
-    if (!item) return;
-    const mask = openSheet(
-      '<button class="btn close">关闭</button>'
-      + '<h3>' + esc(item.name) + '</h3>'
-      + '<div class="sub">' + esc(item.current) + ' → ' + esc(item.latest) + (item.publishedAt ? ' · ' + esc(String(item.publishedAt).slice(0, 10)) : '') + '</div>'
-      + '<div class="sec"><h4>变更说明</h4><div class="tx">' + (item.notes && item.notes.body ? esc(item.notes.body) : '没有拿到变更说明' + (item.notes && item.notes.missing ? '（仓库没有 release）' : '')) + '</div></div>'
-      + (item.notes && item.notes.url ? '<a class="btn block" style="display:block;text-align:center;text-decoration:none" href="' + esc(item.notes.url) + '">打开 release 页</a>' : '')
-      + '<button class="btn primary block" id="updApply">更新这一条</button>'
-      + '<div class="note" id="updTip">依赖会改清单并重装；插件走 dsh plugin add；Skill 覆盖本地文件并备份。完成后可在电脑端看到状态。</div>'
-    );
-    mask.querySelector('#updApply').addEventListener('click', async (event) => {
-      const btn = event.currentTarget;
-      btn.disabled = true; btn.textContent = '更新中…';
-      try {
-        const result = await post('/project-ops/updates/apply', { ids: [item.id], verify: false });
-        const failed = (result.results || []).filter((r) => !r.ok && !r.skipped);
-        mask.querySelector('#updTip').textContent = failed.length
-          ? '部分失败：' + failed.map((r) => r.output).join('；').slice(0, 200)
-          : '已更新：' + ((result.results || [])[0] || {}).command;
-        await Promise.all([loadUpdates(), loadAll()]);
-      } catch (error) {
-        mask.querySelector('#updTip').textContent = '更新失败：' + error.message;
-        btn.disabled = false; btn.textContent = '重试';
-      }
-    });
-  }
-
-  async function loadTrending(period) {
-    state.period = period || state.period;
-    Array.from(document.querySelectorAll('#periodTabs .tab')).forEach((b) => b.classList.toggle('on', b.dataset.period === state.period));
-    let path = '/project-ops/trending?period=' + encodeURIComponent(state.period);
-    if (state.period === 'archive' && $('archiveDate').value) path += '&date=' + encodeURIComponent($('archiveDate').value);
-    try {
-      const data = await get(path);
-      state.trending = data;
-      renderTrending(data);
-      fillArchiveDates(data);
-    } catch (error) {
-      $('trending').innerHTML = '<div class="error">榜单读取失败：' + esc(error.message) + '</div>';
-    }
-  }
-
-  function openSheet(html) {
-    const mask = document.createElement('div');
-    mask.className = 'sheet-mask';
-    mask.innerHTML = '<div class="sheet">' + html + '</div>';
-    mask.addEventListener('click', (e) => { if (e.target === mask) document.body.removeChild(mask); });
-    document.body.appendChild(mask);
-    const close = mask.querySelector('.close');
-    if (close) close.addEventListener('click', () => document.body.removeChild(mask));
-    return mask;
-  }
-
-  function openComponent(component) {
-    if (!component) return;
-    const pct = Math.max(6, Math.min(100, component.score || 0));
-    const mask = openSheet(
-      '<button class="btn close">关闭</button>'
-      + '<h3>' + esc(component.name) + '</h3>'
-      + '<div class="sub">' + esc(component.service || '') + (component.depType === 'dev' ? ' · 开发依赖' : '') + '</div>'
-      + '<div class="meta"><span class="tag">' + esc(component.gap ? component.gap.label : '') + '</span><span class="tag">危险度 ' + nf(component.score) + '</span></div>'
-      + '<div class="sub">当前 ' + esc(component.installed || '未解析') + ' → 最新 ' + esc(component.latest || '未知') + '</div>'
-      + '<div class="bar"><i style="width:' + pct + '%;background:' + color(component.score) + '"></i></div>'
-      + '<div class="sec"><h4>升级建议</h4><ul>' + (component.advice || []).map((t) => '<li>' + esc(t) + '</li>').join('') + '</ul></div>'
-      + '<div class="sec"><h4>影响范围</h4><ul>' + (component.impact || []).map((t) => '<li>' + esc(t) + '</li>').join('') + '</ul></div>'
-      + '<div class="sec" id="aiBox"><h4>AI 解读</h4><button class="btn primary block" id="aiBtn">解读用途与升级得失</button><div class="note">调用电脑端已配置的模型，通常 10–30 秒。</div></div>'
-    );
-    const box = mask.querySelector('#aiBox');
-    async function runAi() {
-      box.innerHTML = '<h4>AI 解读</h4><div class="empty">正在分析…（10–30 秒）</div>';
-      try {
-        const data = await post('/project-ops/ai-interpret', { component });
-        box.innerHTML = '<h4>AI 解读</h4>'
-          + '<div class="sec"><h4>这个组件在这里干什么</h4><div class="tx">' + esc(data.purpose || '—') + '</div></div>'
-          + '<div class="block benefit"><div class="lb">升了能得到</div><div class="tx">' + (data.benefits || []).map((t) => esc(t)).join('<br>') + '</div></div>'
-          + '<div class="block risk"><div class="lb">要小心什么</div><div class="tx">' + (data.risks || []).map((t) => esc(t)).join('<br>') + '</div></div>'
-          + '<div class="block action"><div class="lb">第一步</div><div class="tx">' + esc(data.action || '—') + '</div></div>'
-          + '<div class="note">模型观点，不是发布说明；升不升以官方 CHANGELOG 与测试为准。</div>';
-      } catch (error) {
-        box.innerHTML = '<h4>AI 解读</h4><div class="error">解读失败：' + esc(error.message) + '</div><button class="btn block" id="aiRetry">重试</button>';
-        box.querySelector('#aiRetry').addEventListener('click', runAi);
-      }
-    }
-    mask.querySelector('#aiBtn').addEventListener('click', runAi);
-  }
-
-  async function openOverview() {
-    const mask = openSheet('<button class="btn close">关闭</button><h3>技术栈现状</h3><div class="empty" id="ovBody">正在让模型通读组件清单，通常 15–40 秒。</div>');
-    try {
-      const data = await post('/project-ops/ai-overview', {});
-      const body = mask.querySelector('#ovBody');
-      body.className = '';
-      body.innerHTML = '<div class="sec"><h4>先说结论</h4><div class="tx">' + esc(data.verdict || '—') + '</div></div>'
-        + (data.priorities || []).map((p) => '<div class="card" style="margin-top:10px"><div class="name">' + esc(p.name) + '</div>'
-          + (p.benefit ? '<div class="block benefit"><div class="lb">升了能得到</div><div class="tx">' + esc(p.benefit) + '</div></div>' : '')
-          + (p.risk ? '<div class="block risk"><div class="lb">要小心什么</div><div class="tx">' + esc(p.risk) + '</div></div>' : '')
-          + (p.action ? '<div class="block action"><div class="lb">第一步</div><div class="tx">' + esc(p.action) + '</div></div>' : '')
-          + '</div>').join('')
-        + (data.note ? '<div class="note">补充：' + esc(data.note) + '</div>' : '')
-        + '<div class="note">模型观点，不是发布说明。</div>';
-    } catch (error) {
-      const body = mask.querySelector('#ovBody');
-      body.className = 'error';
-      body.textContent = '分析失败：' + error.message;
-    }
-  }
-
-  async function loadAll() {
-    if (state.loading) return;
-    state.loading = true;
-    $('refresh').disabled = true;
-    try {
-      try {
-        const report = await get('/project-ops/stack-report');
-        state.report = report;
-        renderStats(report);
-        renderStack(report);
-        const project = report && report.project ? report.project : null;
-        $('project').textContent = project ? project.name + ' · ' + project.path : '还没有确认项目（请在电脑端技术罗盘里选）';
-      } catch (error) {
-        if (error.status === 409) {
-          $('stats').innerHTML = '';
-          $('stack').innerHTML = '<div class="empty">还没有确认要扫描的项目：先在电脑端的「技术罗盘」里选一个项目。</div>';
-          $('stackCount').textContent = '';
-          $('project').textContent = '未确认项目';
-        } else {
-          $('stack').innerHTML = '<div class="error">技术栈读取失败：' + esc(error.message) + '</div>';
+  function paragraphs(text) {
+    const parts = [];
+    for (const line of String(text || '仓库没有提供简介。').split(/[\r\n]+/)) {
+      let start = 0;
+      for (const match of line.matchAll(/[。！？]|[.!?](?=\s)/g)) {
+        const end = match.index + 1;
+        if (end - start >= 58 && line.length - end > 24) {
+          parts.push(line.slice(start, end)); start = end;
         }
       }
-      await Promise.all([loadTrending(state.period), loadUpdates()]);
-    } finally {
-      state.loading = false;
-      $('refresh').disabled = false;
+      parts.push(line.slice(start));
+    }
+    return parts.filter(Boolean).map(p => `<p>${esc(p)}</p>`).join('');
+  }
+  const datePattern = period => period === 'weekly' ? /^\d{4}-W\d{2}$/ : /^\d{4}-\d{2}-\d{2}$/;
+  function issueDates(period, data) {
+    const pattern = datePattern(period);
+    const history = Array.isArray(data.history) ? data.history.map(entry => entry.date) : [];
+    return [...new Set([data.today.date, ...history].filter(date => pattern.test(date)))].sort().reverse();
+  }
+  async function getIssue(period, date, force) {
+    const query = ['period=' + encodeURIComponent(period)];
+    if (period === 'daily') query.push('days=30');
+    if (date) query.push('date=' + encodeURIComponent(date));
+    if (force) query.push('force=1');
+    const data = await request('/project-ops/trending?' + query.join('&'));
+    if (!datePattern(period).test(data.today?.date) || !Array.isArray(data.today?.items)
+        || (data.period && data.period !== period)) throw new Error('电脑端未返回所选周期的有效榜单');
+    if (date && data.today.date !== date) throw new Error('电脑端返回的是 ' + issueLabel(data.today.date) + '，未能读取所选期数');
+    return data;
+  }
+
+  function stories(items, languages, original, opinions, previousDate) {
+    const same = item => languages.includes(String(item.language || '').toLowerCase());
+    const html = items.map((item, index) => {
+      const parts = String(item.repo).split('/');
+      const name = parts.length === 2 ? `<span class="owner">${esc(parts[0])} / </span>${esc(parts[1])}` : esc(item.repo);
+      const description = original ? item.description : item.descriptionZh || item.description;
+      const opinion = opinions.get(item.repo);
+      return `<article class="story">
+        <span class="rank">${esc(String(item.rank ?? index + 1).padStart(2, '0'))}</span>
+        <div><h3 class="repo">${link(repoUrl(item), name)}</h3>
+          <div class="byline">
+            ${item.language ? `<span><i class="dot" data-lang="${esc(String(item.language).toLowerCase())}"></i>${esc(item.language)}</span>` : ''}
+            ${same(item) ? '<span class="tag">同栈</span>' : ''}${previousDate && item.isNew ? '<span>新上榜</span>' : ''}
+            ${item.stars == null ? '' : `<span class="stars">☆ ${nf(item.stars)}</span>`}
+            ${item.starsToday == null ? '' : `<span class="growth">+${nf(item.starsToday)}</span>`}
+            <button class="text" data-trend="${index}" aria-haspopup="dialog" aria-label="${esc(item.repo)} 详情">详情</button>
+          </div>
+          <div class="description">${paragraphs(description)}</div>
+          ${opinion ? `<div class="editor-note"><b>AI 观点</b>${esc(opinion)}</div>` : ''}
+        </div></article>`;
+    }).join('');
+    return { html, sameCount: items.filter(same).length };
+  }
+
+  function filterComponents(components, filters) {
+    const query = filters.query.trim().toLowerCase();
+    const selected = components.filter(c => (!filters.risk || c.risk === filters.risk)
+      && (!filters.service || c.service === filters.service)
+      && (!filters.production || c.depType === 'prod') && (!filters.quiet || c.risk !== 'ok')
+      && `${c.name} ${c.service || ''}`.toLowerCase().includes(query));
+    if (filters.sort === 'name' || filters.sort === 'service') {
+      selected.sort((a, b) => String(a[filters.sort]).localeCompare(String(b[filters.sort])));
+    }
+    return selected;
+  }
+
+  async function prepareProject(path) {
+    const preview = await request('/project-ops/project/prepare', { kind: 'local', value: path });
+    if (preview.kind !== 'local' || !preview.path || preview.detected === false) throw new Error('未能确认项目目录');
+    const { kind, name } = preview;
+    const confirm = () => request('/project-ops/project/confirm', { kind, name, path: preview.path });
+    return { preview, confirm };
+  }
+
+  async function checkUpdate(item, projectPath) {
+    const { id, current, latest, currentHash, latestHash } = item;
+    const ids = [id];
+    const targets = [{ id, current, latest, currentHash, latestHash }];
+    let data;
+    try {
+      data = await request('/project-ops/updates/preflight', { ids, targets, projectPath: projectPath || null });
+    } catch (error) {
+      if ([404, 405].includes(error.status)) throw new Error('电脑端不支持更新前校验，请先升级技术罗盘。');
+      if (!Array.isArray(error.data?.checks)) throw error;
+      data = { ...error.data, ok: false, error: error.message };
+    }
+    const { token } = data;
+    const checks = Array.isArray(data.checks) ? data.checks : [];
+    if (data.ok !== true || data.error || typeof token !== 'string' || !token.trim() || !checks.length || checks.some(check => check?.ok !== true)) {
+      return { checks, error: data.error || '校验未通过或缺少有效凭据，无法更新。' };
+    }
+    // 凭据只在本次确认的闭包内使用，失败或重复点击都要重新校验。
+    let used = false;
+    async function confirm() {
+      if (used) throw new Error('本次校验已使用，请重新校验。');
+      used = true;
+      return request('/project-ops/updates/apply', { ids, token, confirm: true });
+    }
+    return { checks, confirm };
+  }
+  function updateOutcome(result, item) {
+    const row = result.results?.find(entry => entry.id === item.id);
+    let status = '未收到该项的更新结果';
+    if (row?.skipped) status = '已跳过';
+    else if (row?.ok === true) status = row.application === 'restart-required' ? '已更新，需重启' : '已更新';
+    else if (row) status = '更新失败';
+    const detail = [result.error, row?.command, row?.output].filter(Boolean).join('\n');
+    return `<h4>${status} · ${esc(item.name)}</h4><p class="full">${esc(detail)}</p>`;
+  }
+  return { esc, nf, issueLabel, riskNames, sources, request, safeUrl, repoUrl, link, paragraphs, issueDates, getIssue, stories, filterComponents, prepareProject, checkUpdate, updateOutcome };
+})();
+</script>
+<script>
+(() => {
+  'use strict';
+  const { esc, nf, issueLabel, riskNames, sources, request, safeUrl, repoUrl, link, paragraphs } = compass;
+  const $ = id => document.getElementById(id);
+  const state = {
+    report: null, projectReady: false, projectRequest: 0, risk: '', source: 'all', updates: [],
+    period: 'daily', date: '', dates: [], issue: null, issueRequest: 0, original: false, opinions: new Map(),
+  };
+  const loading = text => `<div class="loading" role="status">${text}<progress aria-label="${text}"></progress></div>`;
+  const errorText = error => `<div class="error" role="alert">${esc(error.message || error)}</div>`;
+  const option = (key, label, current) => `<option value="${esc(key)}"${current === key ? ' selected' : ''}>${esc(label)}</option>`;
+  const version = (from, to) => `<span class="version">${esc(from || '未解析')}${from && from === to ? '' : ` → <b>${esc(to || '待核验')}</b>`}</span>`;
+  const section = (label, text) => text ? `<div class="sec"><h4>${label}</h4><p class="full">${esc(text)}</p></div>` : '';
+  const list = (label, lines) => lines?.length ? `<div class="sec"><h4>${label}</h4><ul>${lines.map(line => `<li>${esc(line)}</li>`).join('')}</ul></div>` : '';
+  const projectPath = () => state.report?.project?.path || null;
+
+  function markNav() {
+    const bottom = $('nav').getBoundingClientRect().bottom + 12;
+    const atEnd = window.scrollY > 0 && window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 1;
+    const current = atEnd ? 'releases' : ['releases', 'radar', 'digest'].find(id => $(id).getBoundingClientRect().top <= bottom) || 'digest';
+    for (const button of $('nav').children) {
+      if (button.dataset.jump === current) button.setAttribute('aria-current', 'location');
+      else button.removeAttribute('aria-current');
+    }
+  }
+  document.querySelectorAll('[data-jump]').forEach(button => button.addEventListener('click', () => {
+    const target = $(button.dataset.jump);
+    if (target === $('digest')) window.scrollTo(0, 0);
+    else target.scrollIntoView({ block: 'start' });
+    target.focus({ preventScroll: true });
+  }));
+  window.addEventListener('scroll', markNav, { passive: true });
+
+  // 每次换内容都替换面板，旧请求无法覆盖后来打开的详情。
+  const sheet = $('sheet');
+  function openSheet(title, html) {
+    const panel = document.createElement('div');
+    panel.innerHTML = html;
+    $('sheetTitle').textContent = title;
+    $('sheetBody').replaceChildren(panel);
+    if (!sheet.open) sheet.showModal();
+    sheet.scrollTop = 0;
+    $('close').focus({ preventScroll: true });
+    return panel;
+  }
+  $('close').addEventListener('click', () => sheet.close());
+  sheet.addEventListener('cancel', event => { if ($('close').disabled) event.preventDefault(); });
+  sheet.addEventListener('close', () => { if (!sheet.open) $('sheetBody').replaceChildren(); });
+
+  function renderCalendar() {
+    const dates = state.dates;
+    $('calendar').hidden = !dates.length;
+    if (!dates.length) return;
+    const date = state.date || state.issue?.today.date || dates[0];
+    const index = dates.indexOf(date);
+    const archived = state.period === 'archive';
+    const year = date.slice(0, 4);
+    $('older').disabled = index < 0 || index === dates.length - 1;
+    $('newer').disabled = index <= 0;
+    $('archiveYear').hidden = !archived;
+    if (archived) {
+      const years = [...new Set(dates.map(value => value.slice(0, 4)))];
+      $('archiveYear').innerHTML = years.map(value => option(value, value + ' 年', year)).join('');
+    }
+    $('issueDate').setAttribute('aria-label', state.period === 'weekly' ? '期数' : '日期');
+    $('issueDate').innerHTML = dates.filter(value => !archived || value.startsWith(year))
+      .map(value => option(value, archived ? value.slice(5) : issueLabel(value), date)).join('');
+  }
+
+  function renderTrending() {
+    const data = state.issue;
+    const items = data?.today.items || [];
+    $('recommend').disabled = !items.length || !projectPath() || state.report.aiAvailable === false;
+    if (!data) return;
+    const { html, sameCount } = compass.stories(items, state.report?.languages || [], state.original, state.opinions, data.today.previousDate);
+    const translated = items.some(item => item.descriptionZh && item.description);
+    $('trendBar').hidden = false;
+    $('trendMeta').textContent = [
+      data.archive ? '收录 ' + nf(data.archive.total) + ' 期' : '',
+      nf(items.length) + ' 个项目', state.report?.languages ? '同栈 ' + nf(sameCount) : '',
+      !translated && items.length ? '仅原文' : '',
+    ].filter(Boolean).join(' · ');
+    $('language').hidden = !translated;
+    $('language').textContent = state.original ? '看中文' : '看原文';
+    $('language').setAttribute('aria-pressed', String(state.original));
+    $('trending').innerHTML = html || '<div class="empty">这期没有榜单数据。</div>';
+    $('trendFoot').hidden = false;
+    $('source').textContent = [data.today.source, issueLabel(data.today.date), data.today.note, data.archive?.error].filter(Boolean).join(' · ');
+  }
+
+  async function loadIssue(period, date = '', force = false) {
+    const sequence = ++state.issueRequest;
+    if (period !== state.period) state.dates = [];
+    state.period = period;
+    state.date = date;
+    state.issue = null;
+    state.opinions.clear();
+    for (const button of $('periodTabs').children) button.setAttribute('aria-pressed', String(button.dataset.period === period));
+    $('recommend').disabled = true;
+    $('trendBar').hidden = $('trendFoot').hidden = true;
+    $('trending').innerHTML = loading('正在读取榜单…');
+    renderCalendar();
+    try {
+      const data = await compass.getIssue(period, date, force);
+      if (sequence !== state.issueRequest) return;
+      state.issue = data;
+      state.dates = compass.issueDates(period, data);
+      renderCalendar();
+      renderTrending();
+    } catch (error) {
+      if (sequence !== state.issueRequest) return;
+      const archive = period === 'archive' && /^\d{4}-\d{2}-\d{2}$/.test(date)
+        ? link('https://github.com/bonfy/github-trending/blob/master/' + date + '.md', '阅读归档原文 ↗') : '';
+      $('trending').innerHTML = errorText(error) + `<div class="row"><button class="btn" id="retryIssue">重试</button>${archive}</div>`;
+      $('retryIssue').onclick = () => loadIssue(period, date);
+    }
+  }
+  $('periodTabs').onclick = event => {
+    const button = event.target.closest('[data-period]');
+    if (button) loadIssue(button.dataset.period);
+  };
+  $('issueDate').onchange = event => loadIssue(state.period, event.target.value);
+  $('archiveYear').onchange = event => loadIssue('archive', state.dates.find(date => date.startsWith(event.target.value)));
+  function changeIssue(delta) {
+    const date = state.dates[state.dates.indexOf($('issueDate').value) + delta];
+    if (date) loadIssue(state.period, date);
+  }
+  $('older').onclick = () => changeIssue(1);
+  $('newer').onclick = () => changeIssue(-1);
+  $('language').onclick = () => { state.original = !state.original; renderTrending(); };
+  $('trending').onclick = event => {
+    const button = event.target.closest('[data-trend]');
+    if (!button) return;
+    const item = state.issue.today.items[Number(button.dataset.trend)];
+    const url = repoUrl(item);
+    const growth = item.growthUnit === 'week' || state.period === 'weekly' ? '本周' : '当日';
+    const details = [item.language, item.stars == null ? '' : '☆ ' + nf(item.stars), item.starsToday == null ? '' : growth + ' +' + nf(item.starsToday)];
+    const panel = openSheet(item.repo, `<div class="meta">${esc(details.filter(Boolean).join(' · '))}</div>
+      <div class="description">${paragraphs(item.descriptionZh || item.description)}</div>
+      ${item.descriptionZh && item.description ? `<h4 class="sec">原文</h4><div class="description">${paragraphs(item.description)}</div>` : ''}
+      ${url ? `<div class="url">${link(url, esc(url))}</div><button class="btn" id="copyUrl">复制链接</button>
+        <div class="note" role="status" id="copyStatus">点击仓库地址可在 App 内置浏览器打开。</div>` : ''}`);
+    if (!url) return;
+    const status = panel.querySelector('#copyStatus');
+    panel.querySelector('#copyUrl').onclick = async () => {
+      try { await navigator.clipboard.writeText(url); status.textContent = '链接已复制。'; }
+      catch { status.textContent = '复制失败，请长按仓库地址手动复制。'; }
+    };
+  };
+
+  async function openSwitch() {
+    const panel = openSheet('切换项目', loading('正在读取电脑端工作区…'));
+    try {
+      const data = await request('/project-ops/workspaces');
+      if (!panel.isConnected) return;
+      const workspaces = data.workspaces || [];
+      panel.innerHTML = `<p class="note">${projectPath() ? '当前项目 · ' + esc(projectPath()) : '请选择电脑端打开过的项目。'}</p>
+        <div role="status" id="switchStatus"></div>` + (workspaces.map((w, i) =>
+        `<button class="entry" data-workspace="${i}"><strong>${esc(w.name)}</strong>${w.detected ? ' · 含清单' : ''}
+          <span class="meta">${nf(w.sessions)} 个会话 · ${esc(w.path)}</span></button>`).join('')
+        || `<div class="empty">${esc(data.error || '电脑端还没有可选的工作区。')}</div>`);
+      panel.onclick = async event => {
+        const selected = event.target.closest('[data-workspace]');
+        if (!selected) return;
+        const path = workspaces[Number(selected.dataset.workspace)].path;
+        const status = panel.querySelector('#switchStatus');
+        const entries = panel.querySelectorAll('[data-workspace]');
+        entries.forEach(entry => { entry.disabled = true; });
+        status.innerHTML = loading('正在校验所选目录…');
+        try {
+          const { preview, confirm } = await compass.prepareProject(path);
+          if (!panel.isConnected || !sheet.open) return;
+          const confirmPanel = openSheet('确认切换项目', `<strong>${esc(preview.name)}</strong>
+            <div class="info">${esc(preview.path)}</div><p>确认后，电脑和手机都会使用这个项目的扫描结果。</p>
+            <button class="btn primary" id="confirmProject">确认切换</button><button class="btn" id="reselect">重新选择</button>
+            <div id="projectStatus" role="status"></div>`);
+          $('reselect').onclick = openSwitch;
+          $('confirmProject').onclick = async () => {
+            $('close').disabled = $('confirmProject').disabled = $('reselect').disabled = true;
+            const message = confirmPanel.querySelector('#projectStatus');
+            message.innerHTML = loading('正在切换项目…');
+            try {
+              const saved = await confirm();
+              if (saved.project?.path !== preview.path) throw new Error('未能确认切换结果，请刷新后核对。');
+              sheet.close();
+              resetFilters();
+              state.source = 'all';
+              loadProjectData();
+            } catch (error) {
+              message.innerHTML = errorText(error);
+              $('reselect').disabled = false;
+            } finally { $('close').disabled = false; }
+          };
+        } catch (error) {
+          status.innerHTML = errorText(error);
+          status.scrollIntoView({ block: 'center' });
+          entries.forEach(entry => { entry.disabled = false; });
+        }
+      };
+    } catch (error) { panel.innerHTML = errorText(error); }
+  }
+  $('switchBtn').onclick = openSwitch;
+
+  function analysisContent(data) {
+    const priorities = (data.priorities || []).map(p => `<div class="info"><strong>${esc(p.name)}</strong>
+      ${section('收益', p.benefit)}${section('风险', p.risk)}${section('第一步', p.action)}</div>`).join('');
+    const recommendations = (data.recommendations || []).map(p => `<div class="info"><strong>${link(repoUrl(p), esc(p.repo))}</strong>
+      ${section('推荐理由', p.why)}${section('榜单依据', p.evidence)}${section('风险', p.risk)}${section('第一步', p.action)}</div>`).join('');
+    const model = [data.model?.provider, data.model?.model, data.cached ? '缓存' : ''].filter(Boolean).join(' · ');
+    return `<div class="meta">${esc(model)}</div>${section('AI 观点', data.verdict)}${section('在项目中的用途', data.purpose)}
+      ${list('升级收益', data.benefits)}${list('升级风险', data.risks)}${section('第一步', data.action)}
+      ${priorities}${recommendations}${list('共同问题', data.patterns)}${list('暂缓处理', data.leaveAlone)}${section('补充', data.note)}`;
+  }
+
+  async function analyze(title, path, payload) {
+    const panel = openSheet(title, loading('正在调用电脑端配置的模型…'));
+    try {
+      const data = await request(path, { ...payload, projectPath: projectPath() });
+      if (!panel.isConnected || !sheet.open) return;
+      if (payload.date) {
+        if (data.trendingDate !== payload.date) throw new Error('推荐结果与所选期数不一致，请刷新榜单后重试。');
+        state.opinions = new Map(data.recommendations.map(item => [item.repo, item.why]));
+        renderTrending();
+      }
+      panel.innerHTML = analysisContent(data);
+    } catch (error) {
+      panel.innerHTML = errorText(error) + '<button class="btn">重试</button>';
+      panel.querySelector('button').onclick = () => analyze(title, path, payload);
+    }
+  }
+  $('recommend').onclick = () => {
+    const date = state.issue.today.date;
+    analyze('AI 推荐 · ' + issueLabel(date), '/project-ops/ai-recommend', { period: state.period, date });
+  };
+  $('overviewBtn').onclick = () => analyze('技术栈现状 · ' + state.report.project.name, '/project-ops/ai-overview', {});
+
+  function openComponent(component) {
+    const panel = openSheet(component.name, `<p class="meta">${esc(component.service)} · ${component.depType === 'dev' ? '开发依赖' : '生产依赖'}</p>
+      <div class="info">${version(component.installed, component.latest)}<br>${esc(component.gap?.label)} · ${esc(riskNames[component.risk])}</div>
+      ${section('组件简介', component.pkgSummary)}${list('升级建议', component.advice)}${list('影响范围', component.impact)}
+      ${state.report.aiAvailable === false ? '<p class="note">电脑端没有可用的模型。</p>' : '<button class="btn primary" id="aiBtn">AI 解读用途与升级得失</button>'}`);
+    const ai = panel.querySelector('#aiBtn');
+    if (ai) ai.onclick = () => analyze('AI 解读 · ' + component.name, '/project-ops/ai-interpret', { component });
+  }
+
+  function renderStack() {
+    if (!state.report) return;
+    const components = state.report.components;
+    const rows = compass.filterComponents(components, {
+      risk: state.risk, query: $('query').value, service: $('service').value, sort: $('sort').value,
+      production: $('production').checked, quiet: $('quiet').checked,
+    });
+    for (const button of $('legend').children) button.setAttribute('aria-pressed', String(state.risk === button.dataset.risk));
+    $('stackCount').textContent = `${nf(rows.length)} / ${nf(components.length)} 个组件`;
+    $('stack').innerHTML = rows.map((c, index) => {
+      const risk = Object.hasOwn(riskNames, c.risk) ? c.risk : 'unknown';
+      const score = risk === 'unknown' || risk === 'types' ? '—' : nf(c.score);
+      return `<button class="entry" data-component="${index}" aria-haspopup="dialog" aria-label="${esc(c.name)}，${riskNames[risk]}，查看详情">
+        <span class="row"><strong class="grow"><i class="dot ${risk}"></i>${esc(c.name)}</strong><b class="${risk}">${score}</b></span>
+        <span class="row"><span class="meta">${esc(c.service)}${c.depType === 'dev' ? ' · 开发' : ''}</span><span class="tail">${version(c.installed, c.latest)}</span></span>
+      </button>`;
+    }).join('') || '<div class="empty">没有符合条件的组件。</div>';
+    $('stack').onclick = event => {
+      const button = event.target.closest('[data-component]');
+      if (button) openComponent(rows[Number(button.dataset.component)]);
+    };
+  }
+
+  function renderRadar(report) {
+    const { components, project, checkedAt } = report;
+    $('project').textContent = project.name || project.path;
+    $('switchBtn').setAttribute('aria-label', '切换项目，当前为 ' + $('project').textContent);
+    $('projectInfo').textContent = [project.path, checkedAt ? new Date(checkedAt).toLocaleString('zh-CN') + ' 检查' : '',
+      report.aiAvailable === false ? '电脑端没有可用的模型' : ''].filter(Boolean).join(' · ');
+    $('overviewBtn').disabled = report.aiAvailable === false;
+    $('total').textContent = nf(components.length) + ' 个组件';
+    const groups = Object.entries(riskNames).map(([risk, name]) => ({ risk, name, n: components.filter(c => c.risk === risk).length }));
+    $('meter').innerHTML = groups.filter(g => g.n).map(g => `<i class="${g.risk}" style="flex:${g.n}"></i>`).join('');
+    $('legend').innerHTML = groups.map(g => `<button data-risk="${g.risk}"><i class="dot ${g.risk}"></i>${g.name}<b>${nf(g.n)}</b></button>`).join('');
+    const services = [...new Set(components.map(c => c.service).filter(Boolean))].sort();
+    const selected = $('service').value;
+    $('service').innerHTML = option('', '全部服务', selected) + services.map(name => option(name, name, selected)).join('');
+    $('tools').hidden = false;
+    renderStack();
+  }
+  function resetFilters() {
+    state.risk = $('query').value = $('service').value = '';
+    $('sort').value = 'risk';
+    $('production').checked = false;
+    $('quiet').checked = true;
+  }
+  $('reset').onclick = () => { resetFilters(); renderStack(); };
+  $('query').oninput = $('service').onchange = $('sort').onchange = $('production').onchange = renderStack;
+  $('legend').onclick = event => {
+    const button = event.target.closest('[data-risk]');
+    if (!button) return;
+    state.risk = state.risk === button.dataset.risk ? '' : button.dataset.risk;
+    if (state.risk === 'ok') $('quiet').checked = false;
+    renderStack();
+  };
+  $('quiet').onchange = () => {
+    if ($('quiet').checked && state.risk === 'ok') state.risk = '';
+    renderStack();
+  };
+
+  function renderUpdates() {
+    for (const button of $('sources').children) button.setAttribute('aria-pressed', String(button.dataset.source === state.source));
+    const items = state.updates.filter(item => state.source === 'all' || item.source === state.source);
+    $('updates').innerHTML = items.map((item, index) => `<button class="entry" data-update="${index}" aria-haspopup="dialog">
+      <span class="row"><strong class="grow">${esc(item.name)}</strong>${item.important ? '<span class="tag">重要</span>' : ''}</span>
+      <span class="row">${version(item.current, item.latest)}<span class="meta tail">${esc(item.publishedAt?.slice(0, 10))}</span></span>
+      <span class="meta">${esc(sources[item.source])} · ${esc(item.notes?.summary || item.summary || '暂无变更说明')}</span>
+      </button>`).join('') || '<div class="empty">当前来源没有待更新的条目。</div>';
+    $('updates').onclick = event => {
+      const button = event.target.closest('[data-update]');
+      if (button) openUpdate(items[Number(button.dataset.update)]);
+    };
+  }
+  $('sources').onclick = event => {
+    const button = event.target.closest('[data-source]');
+    if (!button) return;
+    state.source = button.dataset.source;
+    renderUpdates();
+  };
+
+  function openUpdate(item) {
+    const release = safeUrl(item.notes?.url);
+    const upstream = release || safeUrl(item.repoUrl);
+    const inProject = item.source === 'deps' || item.scope === 'project';
+    const scope = item.source === 'skills' ? { project: '项目级', user: '用户级' }[item.scope] : '';
+    const target = `<div class="meta">${esc([sources[item.source], scope, item.service, item.manifest, item.publishedAt?.slice(0, 10)].filter(Boolean).join(' · '))}</div>
+      <div class="info"><strong>${esc(item.name)}</strong><br>${version(item.current, item.latest)}${inProject && projectPath() ? `<p>${esc(projectPath())}</p>` : ''}</div>`;
+    const effect = { deps: '确认更新后会改动本地项目的依赖文件。', plugins: '确认更新后会更改电脑端安装的插件。', skills: '确认更新后会替换技能文件并更新锁定记录。' }[item.source];
+    const warning = `<p class="note">${inProject ? '校验可能在本地运行 <code>./aiman verify --fast</code> 和包管理器检查，并生成缓存或校验记录。' : ''}${esc(effect)}</p>`;
+    const panel = openSheet('更新详情', target + section('变更说明', item.notes?.body || item.notes?.summary || item.summary || '暂无变更说明')
+      + (upstream ? `<div class="sec">${link(upstream, release ? '上游发布页 ↗' : '上游仓库 ↗')}</div>` : '')
+      + (state.projectReady ? warning + '<button class="btn primary" id="preflight">校验此项</button><div id="checkStatus" role="status"></div>'
+        : '<p class="error">无法核实当前项目，请先刷新。</p>'));
+    const preflight = panel.querySelector('#preflight');
+    if (!preflight) return;
+    preflight.onclick = async () => {
+      preflight.disabled = true;
+      const status = panel.querySelector('#checkStatus');
+      status.innerHTML = loading('正在校验项目和更新来源…');
+      status.scrollIntoView({ block: 'nearest' });
+      try {
+        const result = await compass.checkUpdate(item, projectPath());
+        if (!panel.isConnected || !sheet.open) return;
+        const checks = result.checks.map(check => `<div class="sec"><h4>${check?.ok ? '通过' : '未通过'} · ${esc(check?.label)}</h4>
+          <p class="full">${esc(check?.message)}</p></div>`).join('');
+        const review = openSheet('更新前校验', target + checks + (result.confirm
+          ? warning + '<button class="btn primary" id="confirmUpdate">确认更新</button>'
+          : errorText(result.error)));
+        if (!result.confirm) return;
+        const confirmButton = review.querySelector('#confirmUpdate');
+        confirmButton.onclick = async () => {
+          confirmButton.disabled = $('close').disabled = true;
+          $('sheetTitle').textContent = '正在更新';
+          review.innerHTML = target + loading('正在更新…');
+          try {
+            const applied = await result.confirm();
+            review.innerHTML = target + compass.updateOutcome(applied, item);
+          } catch (error) {
+            review.innerHTML = target + errorText(error) + '<p class="note">请核对重新读取的清单。再次更新前需要重新校验。</p>';
+          } finally {
+            $('sheetTitle').textContent = '更新结果';
+            $('close').disabled = false;
+            sheet.scrollTop = 0;
+            loadProjectData(true);
+          }
+        };
+      } catch (error) {
+        if (!panel.isConnected || !sheet.open) return;
+        status.innerHTML = errorText(error);
+        status.scrollIntoView({ block: 'nearest' });
+      }
+    };
+  }
+
+  async function loadProjectData(force = false) {
+    const sequence = ++state.projectRequest;
+    const suffix = force ? '?refresh=1' : '';
+    state.report = null;
+    state.projectReady = false;
+    state.updates = [];
+    state.opinions.clear();
+    $('tools').hidden = $('badge').hidden = $('overviewBtn').disabled = true;
+    $('project').textContent = '读取项目…';
+    $('switchBtn').setAttribute('aria-label', '切换项目');
+    $('total').textContent = $('projectInfo').textContent = $('updCount').textContent = '';
+    $('sources').replaceChildren();
+    $('stack').innerHTML = loading('正在扫描技术栈…');
+    $('updates').innerHTML = loading('正在读取更新清单…');
+    renderTrending();
+    try {
+      const report = await request('/project-ops/stack-report' + suffix);
+      if (sequence !== state.projectRequest) return;
+      if (!report.project?.path || !Array.isArray(report.components)) throw new Error('未收到项目扫描结果');
+      state.report = report;
+      state.projectReady = true;
+      renderRadar(report);
+    } catch (error) {
+      if (sequence !== state.projectRequest) return;
+      state.projectReady = error.status === 409;
+      $('project').textContent = '选择项目';
+      $('stack').innerHTML = (state.projectReady ? '<p class="empty">选择项目后即可查看技术栈和 AI 推荐。</p>' : errorText(error))
+        + '<button class="btn" id="chooseProject">选择工作区项目</button>';
+      $('chooseProject').onclick = openSwitch;
+    }
+    renderTrending();
+    try {
+      const data = await request('/project-ops/updates' + suffix);
+      if (sequence !== state.projectRequest) return;
+      if (state.projectReady && data.projectPath !== undefined && data.projectPath !== projectPath()) throw new Error('电脑端项目已切换，请刷新后再查看更新。');
+      if (!Array.isArray(data.items)) throw new Error('未收到更新清单');
+      state.updates = data.items;
+      $('badge').textContent = nf(data.items.length);
+      $('badge').hidden = false;
+      $('updCount').textContent = `${nf(data.items.length)} 项 · ${nf(data.items.filter(item => item.important).length)} 项重要`;
+      $('sources').innerHTML = Object.entries(sources).map(([key, label]) => {
+        const count = data.items.filter(item => key === 'all' || item.source === key).length;
+        return `<button data-source="${key}">${label} ${nf(count)}</button>`;
+      }).join('');
+      renderUpdates();
+    } catch (error) {
+      if (sequence === state.projectRequest) $('updates').innerHTML = errorText(error);
     }
   }
 
-  $('refresh').addEventListener('click', loadAll);
-  $('overviewBtn').addEventListener('click', openOverview);
-  $('switchBtn').addEventListener('click', openSwitch);
-  $('periodTabs').addEventListener('click', (event) => {
-    const btn = event.target.closest('.tab');
-    if (btn) { if (btn.dataset.period === 'archive' && !$('archiveDate').value) { loadTrending('archive'); } else { loadTrending(btn.dataset.period); } }
-  });
-  $('archiveDate').addEventListener('change', () => loadTrending('archive'));
-  $('riskChips').addEventListener('click', (event) => {
-    const btn = event.target.closest('.chip');
-    if (!btn) return;
-    state.filter = btn.dataset.filter;
-    Array.from(document.querySelectorAll('#riskChips .chip')).forEach((b) => b.classList.toggle('on', b === btn));
-    if (state.report) renderStack(state.report);
-  });
-  document.addEventListener('DOMContentLoaded', loadAll);
-  if (document.readyState !== 'loading') loadAll();
+  async function refresh(force) {
+    $('refresh').disabled = true;
+    try { await Promise.all([loadIssue(state.period, state.date, force), loadProjectData(force)]); }
+    finally { $('refresh').disabled = false; }
+  }
+  $('refresh').onclick = () => refresh(true);
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => refresh(false), { once: true });
+  else refresh(false);
 })();
 </script>
 </body>

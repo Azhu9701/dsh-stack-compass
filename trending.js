@@ -218,10 +218,6 @@ export function isoWeekKey(now) {
   return `${target.getUTCFullYear()}-W${String(week).padStart(2, '0')}`;
 }
 
-async function weeklyFile(key) {
-  return path.join(trendingDir(), `weekly-${key}.json`);
-}
-
 export async function listWeeklyKeys(limit = 12) {
   try {
     const names = await readdir(trendingDir());
@@ -239,7 +235,7 @@ export async function listWeeklyKeys(limit = 12) {
 export async function getWeeklyTrending(options) {
   const opts = options || {};
   const key = isoWeekKey();
-  const existing = await readSnapshot(`weekly-${key}.json`);
+  const existing = await readSnapshot(`weekly-${key}`);
   const todayStart = new Date();
   todayStart.setHours(0, 0, 0, 0);
 
@@ -268,8 +264,8 @@ export async function getWeeklyTrending(options) {
   }
 
   const keys = await listWeeklyKeys(6);
-  const previousKey = keys.find((k) => k !== key);
-  const previous = previousKey ? await readSnapshot(`weekly-${previousKey}.json`) : null;
+  const previousKey = keys.find((k) => k < key);
+  const previous = previousKey ? await readSnapshot(`weekly-${previousKey}`) : null;
   const withBadges = computeBadges(items, previous);
   const snapshot = {
     date: key,
@@ -351,9 +347,10 @@ async function fetchBonfyText(dateKey) {
   }
 }
 
-// date 缺省时从昨天往前找最近有归档的日期（最多回退 10 天）。
+// 只在未指定日期时回退，不能把别的期数标成用户所选日期。
 export async function getBonfyArchive(options) {
   const opts = options || {};
+  if (opts.date && !/^\d{4}-\d{2}-\d{2}$/.test(opts.date)) throw new Error('无效的归档日期');
   const requested = opts.date && /^\d{4}-\d{2}-\d{2}$/.test(opts.date) ? opts.date : todayKey(Date.now() - DAY_MS);
   if (!opts.force) {
     const cached = await readFile(await bonfyFile(requested), 'utf8').catch(() => null);
@@ -370,22 +367,26 @@ export async function getBonfyArchive(options) {
   let resolvedDate = null;
   const tried = [];
 
-  for (let offset = 0; offset < 10; offset += 1) {
+  for (let offset = 0; offset < (opts.date ? 1 : 10); offset += 1) {
     const candidate = todayKey(Date.parse(dateKey + 'T00:00:00') - offset * DAY_MS);
     tried.push(candidate);
-    text = await fetchBonfyText(candidate);
+    try { text = await fetchBonfyText(candidate); }
+    catch (error) {
+      if (!opts.date && error.message === 'HTTP 404') continue;
+      throw error;
+    }
     if (parseBonfyMarkdown(text).length > 0) {
       resolvedDate = candidate;
       break;
     }
   }
-  if (!resolvedDate) throw new Error('最近 10 天的 bonfy 归档里都没有可用数据（最后尝试：' + tried.join('、') + '）');
+  if (!resolvedDate) throw new Error('归档没有可用数据（' + tried.join('、') + '）');
 
   const cachedPath = await bonfyFile(resolvedDate);
 
   const keys = await listBonfyDates(10);
-  const previousDate = keys.find((k) => k !== resolvedDate) || null;
-  const previous = previousDate ? await readSnapshot(`bonfy-${previousDate}.json`) : null;
+  const previousDate = keys.find((k) => k < resolvedDate) || null;
+  const previous = previousDate ? await readSnapshot(`bonfy-${previousDate}`) : null;
   const items = computeBadges(parseBonfyMarkdown(text), previous);
   const snapshot = {
     date: resolvedDate,
@@ -398,6 +399,20 @@ export async function getBonfyArchive(options) {
   await mkdir(trendingDir(), { recursive: true });
   await writeFile(cachedPath, JSON.stringify(snapshot, null, 2), 'utf8');
   return { ...snapshot, cached: false };
+}
+
+// 页面和 AI 推荐共用同一份快照，历史期数缺失时明确报错。
+export async function trendingIssue(period, date = '', force = false) {
+  if (period === 'archive') return getBonfyArchive({ date, force });
+  const weekly = period === 'weekly';
+  if (!date || (force && date === (weekly ? isoWeekKey() : todayKey()))) {
+    return weekly ? getWeeklyTrending({ force }) : getTrending({ force });
+  }
+  const format = weekly ? /^\d{4}-W\d{2}$/ : /^\d{4}-\d{2}-\d{2}$/;
+  if (!format.test(date)) throw new Error('无效的榜单期数');
+  const data = await readSnapshot((weekly ? 'weekly-' : '') + date);
+  if (!data || data.date !== date) throw new Error('没有 ' + date + ' 的快照');
+  return { ...data, cached: true };
 }
 
 // ---------- 归档期数目录：从 bonfy 仓库文件树读全部日期（约 3500 期） ----------

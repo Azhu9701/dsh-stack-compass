@@ -1,7 +1,7 @@
 {
   "name": "dsh-stack-compass",
-  "version": "1.7.1",
-  "description": "技术罗盘：项目技术栈版本雷达 + GitHub 热门榜 + AI 升级建议与先进技术推荐（DSH 插件）",
+  "version": "1.8.0",
+  "description": "技术罗盘：开源早报、项目技术栈雷达、更新中心与基于项目的 AI 推荐（DSH 插件）",
   "license": "MIT",
   "type": "module",
   "engines": {
@@ -50,7 +50,7 @@
   ],
   "scripts": {
     "test": "node --test test/",
-    "check": "node --check index.js && node --check scanner.js && node --check ai.js && node --check client.js"
+    "check": "node --check index.js && node --check scanner.js && node --check ai.js && node --check client.js && node --check trending.js && node --check updates.js"
   },
   "dsh": {
     "bundle": {

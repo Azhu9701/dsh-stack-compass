@@ -456,7 +456,10 @@ export async function recommendTech(ctx, config, facts) {
   if (!facts || !facts.trending || !Array.isArray(facts.trending.items) || !facts.trending.items.length) {
     throw new Error('热门榜单还没有数据，先刷新榜单');
   }
-  const key = 'rec:' + (facts.project ? facts.project.path : '') + ':' + facts.trending.date + ':' + facts.trending.items.length + ':' + (facts.projectBrief ? facts.projectBrief.readmeHash : '');
+  // 日榜、归档可能同日同条数，刷新后仓库及项目依赖也可能不同。
+  const key = 'rec:' + createHash('sha256').update(JSON.stringify({
+    project: facts.project, brief: facts.projectBrief, stack: facts.stack, trending: facts.trending,
+  })).digest('hex');
   const hit = recommendCache.get(key);
   if (hit) return { ...hit, cached: true };
 
