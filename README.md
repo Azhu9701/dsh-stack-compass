@@ -32,14 +32,27 @@
 
 ## 安装
 
-1. 确认 DSH 版本支持第三方插件（本插件不需要编译，纯 ESM JS）。
-2. 在 DSH 里打开 **插件 → 添加插件 → 选择本地目录**，指向本仓库根目录；或让 Agent 执行：
+最快的方式是从 npm 装（本插件不需要编译，纯 ESM JS）：
 
-   ```text
-   plugin_manager(action: "install_bundle", target: "/absolute/path/to/dsh-stack-compass")
-   ```
+```bash
+dsh plugin add dsh-stack-compass
+```
 
-3. 侧栏出现 **技术罗盘**，点进去就是技术栈雷达 + 热门榜。
+要装某个确定版本就写全版本号：
+
+```bash
+dsh plugin add dsh-stack-compass@1.8.0
+```
+
+> 刚发布的版本有时还进不了可安装的范围，`add` 会落到上一版。装完发现版本不对，就写全版本号再装一次。
+
+也可以从源码装：在 DSH 里打开 **插件 → 添加插件 → 选择本地目录**，指向本仓库根目录；或让 Agent 执行：
+
+```text
+plugin_manager(action: "install_bundle", target: "/absolute/path/to/dsh-stack-compass")
+```
+
+装完侧栏出现 **技术罗盘**，点进去就是左侧开源早报、右侧技术栈雷达和更新中心。
 
 ## 第一次打开：手动选择项目
 
