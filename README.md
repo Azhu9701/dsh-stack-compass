@@ -270,8 +270,8 @@ node examples/scan-cli.mjs /path/to/repo --offline # 只读本地版本，不访
 ## 开发
 
 ```bash
-node --test test/        # 单元测试（含离线扫描夹具）
-node --check scanner.js   # 语法检查；client.js / index.js / ai.js 同理
+npm test       # 单元测试（含离线扫描夹具）
+npm run check  # 检查插件主要脚本的语法
 ```
 
 ## 贡献

@@ -45,11 +45,10 @@
     "LICENSE",
     "extensions/stack-compass",
     "assets/sponsors",
-    "assets/screenshots",
     "assets/icon-180.png"
   ],
   "scripts": {
-    "test": "node --test test/",
+    "test": "node --test",
     "check": "node --check index.js && node --check scanner.js && node --check ai.js && node --check client.js && node --check trending.js && node --check updates.js"
   },
   "dsh": {

@@ -1,6 +1,6 @@
 # 贡献指南
 
-感谢你愿意改进 `dsh-project-ops`。这个插件的目标很窄：**把版本差距讲清楚，不制造噪音**。请围绕这一点提改动。
+感谢你愿意改进 `dsh-stack-compass`。请让读者能核对版本来源、理解升级风险，并清楚知道哪些操作会修改本地项目。
 
 ## 开发环境
 
@@ -8,8 +8,8 @@
 - 安装到本地 DSH 后，改 `client.js` 可热重载前端；改 `index.js` / `scanner.js`、`ai.js` 需要重新加载插件（或用 DSH 自带的重启/刷新方式）。
 
 ```bash
-node --check index.js && node --check scanner.js && node --check ai.js && node --check client.js
-node --test test/
+npm run check
+npm test
 node examples/scan-cli.mjs fixtures/sample-repo --offline
 ```
 
